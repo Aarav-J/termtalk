@@ -28,6 +28,17 @@ said() {
   bash "$E" -n "$@" </dev/null 2>&1 | sed 's/\x1b\[[0-9;]*m//g'
 }
 
+run() { bash "$E" "$@" </dev/null 2>&1 | sed 's/\x1b\[[0-9;]*m//g'; }
+says() {
+  local want="$1"; shift
+  local got; got=$(run "$@")
+  if [[ "$got" == *"$want"* ]]; then pass=$((pass+1))
+  else fail=$((fail+1)); printf 'FAIL  e %s\n      want: *%s*\n      got: %s\n' "$*" "$want" "$got"; fi
+}
+check() {
+  if eval "$1"; then pass=$((pass+1)); else fail=$((fail+1)); printf 'FAIL  %s\n' "$2"; fi
+}
+
 expect() {
   local want="$1"; shift
   local got; got=$(picked "$@")
@@ -92,7 +103,7 @@ expect "-iname \\*vlc\\*"          "search for vlc"
 expect "-iname \"*.conf\""         "find *.conf files"
 expect "sort -rh"                  "find the biggest videos in downloads"
 else
-expect_says "needs find"            "find pdf files"
+says "needs find"                   "find pdf files"
 fi
 
 # deleting
@@ -107,7 +118,7 @@ expect_says "refusing"             "delete /"
 expect_says "refusing"             "delete ~"
 expect_says "not bulk-deleting"    "delete log files older than 1 day in /"
 expect_says "no file or folder"    "delete missing-file.txt"
-expect "apt-get remove vlc"        "remove vlc"
+expect "apt-get remove -y vlc"     "remove vlc"
 
 # move, copy, folders, archives
 expect "mv -iv $HOME/Downloads/Report.PDF $HOME/Documents" "move downloads/Report.PDF to documents"
@@ -123,7 +134,7 @@ expect "apt-get update && "            update everything
 expect "apt-get update && "            "update my system"
 expect "&& reboot"                     "update and restart"
 expect "apt-cache search vlc"          "search package vlc"
-expect "apt-get remove vlc && "        reinstall vlc
+expect "apt-get remove -y vlc && "     reinstall vlc
 expect_says "doesn't look like"        "install vs;code"
 expect_not "apt-get"                   "my laptop needs an update soon"
 
@@ -166,6 +177,48 @@ expect_says "No app, file or command"  "open zzqx-nothing"
 # fallbacks never run anything dangerous on their own
 expect_says "not sure what you mean"   "purple elephant"
 expect_not "reboot"                    "machine learning stuff"
+
+# settings: e ultra
+says "Simplify level"                  ultra show
+says "simplify takes 0, 1 or 2"        ultra set simplify 9
+says "unknown setting"                 ultra set colour pink
+says "1 simple"                        ultra set simplify 1
+expect "top 4 programs by memory"      "what's eating my ram"
+expect "top 4 programs by CPU"         "why is my computer so slow"
+command -v find >/dev/null && expect "| head -10" "find pdf files"
+expect "one line per disk"             "how much space do i have"
+if command -v ps >/dev/null && command -v awk >/dev/null; then
+says " MB"                             "what's eating my ram"
+elif ! command -v ps >/dev/null; then
+says "needs ps"                        "what's eating my ram"
+else
+says "needs awk"                       "what's eating my ram"
+fi
+says "2 simplest"                      ultra set simplify 2
+expect "Lists the programs using the most memory." "what's eating my ram"
+expect_not "ps -eo"                    "what's eating my ram"
+says "0 full"                          ultra set simplify 0
+expect "--sort=-%mem"                  "what's eating my ram"
+says "off"                             ultra set explain off
+expect_not "Lists the programs"        "what's eating my ram"
+run ultra set explain on >/dev/null
+
+run ultra set trash off >/dev/null
+touch "$HOME/junk1.txt"
+says "Cancelled"                       delete junk1.txt
+check '[[ -e "$HOME/junk1.txt" ]]'     "delete asks by default and keeps the file on no"
+says "off"                             ultra set confirm_delete off
+run delete junk1.txt >/dev/null
+check '[[ ! -e "$HOME/junk1.txt" ]]'   "confirm_delete off deletes without asking"
+run ultra set confirm_delete on >/dev/null
+
+run make a folder called nofuss >/dev/null
+check '[[ -d "$HOME/nofuss" ]]'        "move/copy/mkdir don't ask by default"
+says "on"                              ultra set confirm_files on
+says "Cancelled"                       make a folder called fussy
+check '[[ ! -d "$HOME/fussy" ]]'       "confirm_files on asks before mkdir"
+says "reset"                           ultra reset
+check '[[ ! -e "$HOME/.config/e-ultra/config" ]]' "e ultra reset removes the config"
 
 echo
 echo "$pass passed, $fail failed"

@@ -4,7 +4,7 @@
 # Usage: e <anything you'd say out loud>
 set -euo pipefail
 
-VERSION="1.0"
+VERSION="1.1"
 HISTORY_FILE="${XDG_DATA_HOME:-$HOME/.local/share}/e-ultra/history"
 E_HOOK="${E_HOOK:-}"
 SELF="$0"
@@ -57,9 +57,9 @@ helper_box() {
     printf "  ${CL}│${C0}  ${CD}%-46s${C0}  ${CL}│${C0}\n"  "$prompt"
     echo -e "  ${CL}├${_H}┤${C0}"
     for i in "${!items[@]}"; do
-      printf "  ${CL}│${C0}  ${CG}%-3s${C0}%-43s  ${CL}│${C0}\n"  "$((i+1)))" "${items[$i]}"
+      printf "  ${CL}│${C0}  ${CG}%-4s${C0}%-42s  ${CL}│${C0}\n"  "$((i+1)))" "${items[$i]}"
     done
-    printf "  ${CL}│${C0}  ${CD}%-3s%-43s${C0}  ${CL}│${C0}\n"  "q)" "cancel"
+    printf "  ${CL}│${C0}  ${CD}%-4s%-42s${C0}  ${CL}│${C0}\n"  "q)" "cancel"
     echo -e "  ${CL}╰${_H}╯${C0}"
     printf "\n  Choose [1-%d/q]: " "$n"
   } > "$_TTYOUT"
@@ -116,6 +116,9 @@ _E_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib"
 [[ -f "${_E_LIB_DIR}/images.sh"  ]] && source "${_E_LIB_DIR}/images.sh"  || true
 # shellcheck source=lib/codegen.sh
 [[ -f "${_E_LIB_DIR}/codegen.sh" ]] && source "${_E_LIB_DIR}/codegen.sh" || true
+# shellcheck source=lib/settings.sh
+[[ -f "${_E_LIB_DIR}/settings.sh" ]] && source "${_E_LIB_DIR}/settings.sh" || true
+settings_load
 
 show_help() {
   cat <<HELP
@@ -132,6 +135,7 @@ e ${VERSION}: say what you want, e finds the command.
   e move notes.txt to documents    e delete temp files in downloads
 
   e            open the menu
+  e ultra      settings: what to ask about, simplify level and more
   e -n ...     show the command without running it
   e --history  list what you ran before
   e --version  print the version
@@ -139,6 +143,11 @@ e ${VERSION}: say what you want, e finds the command.
 Anything that installs, deletes, closes programs or restarts asks first.
 HELP
 }
+
+case "${1:-}" in
+  ultra|settings|--settings|config|preferences)
+    shift; settings_main "$@"; exit $? ;;
+esac
 
 DRY_RUN=false
 case "${1:-}" in
@@ -162,6 +171,7 @@ if [[ $# -eq 0 ]]; then
     "Services        (start, stop, restart)"
   )
   command -v kal-theme &>/dev/null && _menu+=("Kal OS          (theme, desktop)")
+  _menu+=("Settings        (e ultra)")
   _menu+=("Help            (examples of what to type)")
   _E_MAINSEL=$(helper_box "e ultra ${VERSION}" "What do you want to do?" "${_menu[@]}")
   (( _E_MAINSEL > 0 )) || exit 0
@@ -175,6 +185,7 @@ if [[ $# -eq 0 ]]; then
     Install\ up*) exec bash "$0" update everything ;;
     Services*) exec bash "$0" restart service ;;
     Kal*)      exec bash "$0" kal theme status ;;
+    Settings*) exec bash "$0" ultra ;;
     Help*)     show_help; exit 0 ;;
   esac
 fi
@@ -509,8 +520,8 @@ fi
 # ── DELETE / REMOVE ───────────────────────────────────────────────────────────
 _trash_or_rm() {
   local p; p=$(_q "$1")
-  if command -v gio &>/dev/null; then echo "gio trash $p"
-  elif command -v trash-put &>/dev/null; then echo "trash-put $p"
+  if [[ "${E_SET[trash]}" == yes ]] && command -v gio &>/dev/null; then echo "gio trash $p"
+  elif [[ "${E_SET[trash]}" == yes ]] && command -v trash-put &>/dev/null; then echo "trash-put $p"
   elif [[ -d "$1" ]]; then echo "rm -r $p"
   else echo "rm $p"
   fi
@@ -988,6 +999,33 @@ _human_path() {
   echo "${p/#$HOME/\~}"
 }
 
+SIMPLE_MEM="ps -eo rss=,comm= | awk '\$2 !~ /^(ps|awk|sort|head|sh)\$/ {m[\$2]+=\$1} END {for (k in m) print m[k], k}' | sort -rn | head -4 | awk '{printf \"%-18s %6.0f MB\\n\", \$2, \$1/1024}'"
+SIMPLE_CPU="ps -eo pcpu=,comm= | awk '\$2 !~ /^(ps|awk|sort|head|sh)\$/ {c[\$2]+=\$1} END {for (k in c) print c[k], k}' | sort -rn | head -4 | awk '{printf \"%-18s %5.1f%%\\n\", \$2, \$1}'"
+SIMPLE_DISK="df -h -x tmpfs -x devtmpfs -x squashfs -x overlay -x efivarfs 2>/dev/null | awk 'NR>1 {print \$6 \": \" \$3 \" used of \" \$2 \" (\" \$5 \" full)\"}'"
+SIMPLE_IP="ip -brief -4 addr show 2>/dev/null | awk '\$1 != \"lo\" {print \$1 \": \" \$3}'"
+
+_simplify() {
+  (( ${E_SET[simplify]} >= 1 )) || return 0
+  case "$INTENT" in
+    process)
+      if [[ "$CMD" == *%mem* ]]; then CMD="$SIMPLE_MEM"; _SIMPLE_LABEL="ps, top 4 programs by memory"
+      else CMD="$SIMPLE_CPU"; _SIMPLE_LABEL="ps, top 4 programs by CPU"; fi ;;
+    disk)
+      [[ "$CMD" == "$DISK_CMD" ]] && { CMD="$SIMPLE_DISK"; _SIMPLE_LABEL="df, one line per disk"; }
+      [[ "$CMD" == du\ -sh*'| head -20' ]] && CMD="${CMD%| head -20}| head -5" ;;
+    network)
+      [[ "$CMD" == ip\ * ]] && { CMD="$SIMPLE_IP"; _SIMPLE_LABEL="ip, one line per connection"; } ;;
+    find)
+      CMD="${CMD%| head -200}| head -10" ;;
+    service-list)
+      CMD="systemctl list-units --type=service --state=running --no-legend 2>/dev/null | awk '{print \$1}' | sed 's/\\.service\$//' | head -10"
+      _SIMPLE_LABEL="systemctl, first 10 running services" ;;
+    system)
+      [[ "$CMD" == journalctl* ]] && CMD="journalctl -n 10 --no-pager -o cat 2>/dev/null || tail -10 /var/log/syslog 2>/dev/null" ;;
+  esac
+  return 0
+}
+
 _and() {
   local -a w; read -ra w <<< "$1"
   local n=${#w[@]}
@@ -1086,12 +1124,8 @@ elif ! command -v sudo &>/dev/null && command -v doas &>/dev/null; then
   CMD="${CMD//sudo /doas }"
 fi
 
-if [[ "$CMD" == find\ * ]] && ! command -v find &>/dev/null; then
-  echo -e "  ${CR}e:${C0} searching for files needs find. Get it with: e install findutils"
-  exit 1
-fi
-
 if [[ "$INTENT" == "delete-bulk" ]]; then
+  command -v find &>/dev/null || { echo -e "  ${CR}e:${C0} deleting by type needs find. Get it with: e install findutils"; exit 1; }
   set +f
   mapfile -t _victims < <(eval "${DEL_FIND} -print 2>/dev/null" | head -1000)
   set -f
@@ -1105,16 +1139,56 @@ if [[ "$INTENT" == "delete-bulk" ]]; then
 fi
 
 _why=$(_explain)
+[[ "${E_SET[explain]}" == yes ]] || _why=""
+_simplify
 case "$INTENT" in
   about)   _show="uname, free, df and /etc/os-release" ;;
   battery) _show="cat /sys/class/power_supply/BAT*/capacity" ;;
   online)  _show="ping 1.1.1.1, then a DNS lookup" ;;
-  *)       _show="$CMD" ;;
+  *)       _show="${_SIMPLE_LABEL:-$CMD}" ;;
 esac
-echo -e "   ${CG}→${C0} ${CB}${_show}${C0}"
-[[ -n "$_why" ]] && echo -e "     ${CD}${_why}${C0}"
+if [[ "${E_SET[simplify]}" == 2 && "$INTENT" != launch-cmd ]]; then
+  [[ -n "$_why" ]] && printf "   ${CG}→${C0} %s\n" "$_why"
+else
+  printf "   ${CG}→${C0} ${CB}%s${C0}\n" "$_show"
+  [[ -n "$_why" ]] && printf "     ${CD}%s${C0}\n" "$_why"
+fi
 
 $DRY_RUN && exit 0
+
+if [[ "$CMD" == ps\ * ]] && ! command -v ps &>/dev/null; then
+  echo -e "  ${CR}e:${C0} listing programs needs ps. Get it with: e install procps"
+  exit 1
+fi
+
+if [[ "$CMD" == *awk* ]] && ! command -v awk &>/dev/null; then
+  echo -e "  ${CR}e:${C0} this needs awk. Get it with: e install gawk"
+  exit 1
+fi
+
+if [[ "$CMD" == find\ * ]] && ! command -v find &>/dev/null; then
+  echo -e "  ${CR}e:${C0} searching for files needs find. Get it with: e install findutils"
+  exit 1
+fi
+
+case "$INTENT" in
+  package-*|reinstall|clean-cache)     _confirm_key=confirm_install ;;
+  delete|delete-bulk|empty-trash)      _confirm_key=confirm_delete ;;
+  kill|restart-app)                    _confirm_key=confirm_close ;;
+  service|service-sound)               _confirm_key=confirm_services ;;
+  power-*)                             _confirm_key=confirm_power ;;
+  move|copy|mkdir|extract)             _confirm_key=confirm_files ;;
+  git)                                 _confirm_key=confirm_git ;;
+  *)                                   _confirm_key="" ;;
+esac
+if [[ -n "$_confirm_key" ]]; then
+  if [[ "${E_SET[$_confirm_key]}" == yes ]]; then
+    [[ "$_confirm_key" == confirm_files || "$_confirm_key" == confirm_git && "$CMD" == "git push" ]] && IS_DESTRUCTIVE=true
+    [[ "$_confirm_key" == confirm_git && "$CMD" != "git push" ]] && IS_DESTRUCTIVE=false
+  else
+    IS_DESTRUCTIVE=false
+  fi
+fi
 
 if $IS_DESTRUCTIVE; then
   printf "   ${CY}Run it?${C0} [y/N] "

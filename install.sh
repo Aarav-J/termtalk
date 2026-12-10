@@ -6,7 +6,7 @@
 #   ./install.sh --prefix DIR
 set -e
 
-E_VERSION="1.0"
+E_VERSION="1.1"
 REPO_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 if [ "${1:-}" = "--user" ]; then

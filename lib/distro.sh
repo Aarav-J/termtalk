@@ -25,15 +25,15 @@ _pkg() {
   case "${E_PKG_MGR}" in
     pacman)
       case "$action" in
-        install) echo "sudo pacman -S --needed ${pkg}" ;;
-        remove)  echo "sudo pacman -Rns ${pkg}" ;;
-        update)  echo "sudo pacman -Syu" ;;
+        install) echo "sudo pacman -S --needed --noconfirm ${pkg}" ;;
+        remove)  echo "sudo pacman -Rns --noconfirm ${pkg}" ;;
+        update)  echo "sudo pacman -Syu --noconfirm" ;;
         search)  echo "pacman -Ss ${pkg}" ;;
       esac ;;
     apt)
       case "$action" in
         install) echo "sudo apt-get install -y ${pkg}" ;;
-        remove)  echo "sudo apt-get remove ${pkg}" ;;
+        remove)  echo "sudo apt-get remove -y ${pkg}" ;;
         update)  echo "sudo apt-get update && sudo apt-get upgrade -y" ;;
         search)  echo "apt-cache search ${pkg}" ;;
       esac ;;
@@ -54,8 +54,8 @@ _pkg() {
     xbps)
       case "$action" in
         install) echo "sudo xbps-install -Sy ${pkg}" ;;
-        remove)  echo "sudo xbps-remove -R ${pkg}" ;;
-        update)  echo "sudo xbps-install -Su" ;;
+        remove)  echo "sudo xbps-remove -Ry ${pkg}" ;;
+        update)  echo "sudo xbps-install -Suy" ;;
         search)  echo "xbps-query -Rs ${pkg}" ;;
       esac ;;
     apk)
@@ -81,9 +81,9 @@ _pkg() {
       esac ;;
     pkg)
       case "$action" in
-        install) echo "pkg install ${pkg}" ;;
-        remove)  echo "pkg uninstall ${pkg}" ;;
-        update)  echo "pkg upgrade" ;;
+        install) echo "pkg install -y ${pkg}" ;;
+        remove)  echo "pkg uninstall -y ${pkg}" ;;
+        update)  echo "pkg upgrade -y" ;;
         search)  echo "pkg search ${pkg}" ;;
       esac ;;
     brew)
