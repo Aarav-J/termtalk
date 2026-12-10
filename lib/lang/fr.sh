@@ -1,5 +1,5 @@
 # shellcheck shell=bash disable=SC2034,SC2154
-# Français: replies, and the words e understands. Made by gen.py
+# Français: replies, and the words e understands (left: what people type, right: the English e knows)
 E_YES='o oui'
 TR=(
   ['cancel']='annuler'

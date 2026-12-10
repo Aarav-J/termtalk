@@ -1,5 +1,5 @@
 # shellcheck shell=bash disable=SC2034,SC2154
-# اردو: replies, and the words e understands. Made by gen.py
+# اردو: replies, and the words e understands (left: what people type, right: the English e knows)
 E_YES='ہاں ہا جی y'
 TR=(
   ['cancel']='منسوخ'

@@ -1,5 +1,5 @@
 # shellcheck shell=bash disable=SC2034,SC2154
-# 中文: replies, and the words e understands. Made by gen.py
+# 中文: replies, and the words e understands (left: what people type, right: the English e knows)
 E_YES='是 好 要 确定 对 y'
 TR=(
   ['cancel']='取消'

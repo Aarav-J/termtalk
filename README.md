@@ -68,6 +68,36 @@ The only network use is the obvious kind: installing packages, `e am i online`, 
 
 One optional exception: `e make me a python script that ...` writes a starter file from a built-in template. If you have [Ollama](https://ollama.com) installed, it asks your local `codellama` model instead and tells you the code came from a model before running anything.
 
+## Languages
+
+You can type requests in English, 中文, हिन्दी, Español, Français, العربية, বাংলা, Português, Русский or اردو. `e` answers in the language you typed in.
+
+```
+$ e busca pdf de más de 5mb
+   → find . -type f \( -name "*.pdf" \) -size +5M
+     Busca archivos que coincidan en esta carpeta (sin los ocultos).
+
+$ e 什么占用了我的内存
+   → ps aux --sort=-%mem
+     列出最占内存的程序。
+
+$ e डाउनलोड्स में क्या है
+   → ls -lh ~/Downloads
+```
+
+It works the same way as English: each language has a word list in `lib/lang/` that turns your request into the English phrase `e` already knows. There's no translation service, so nothing leaves your computer. That also means it only understands the common ways of asking. If a request doesn't work, the English version will.
+
+To always get answers in one language, whatever you type:
+
+```sh
+e ultra set lang fr      # or zh hi es fr ar bn pt ru ur en
+e ultra set lang auto    # back to following what you type
+```
+
+`E_LANG=es e ...` does the same for a single command.
+
+The translations haven't been checked by native speakers yet. If something reads wrong in your language, please open an issue or a pull request. Arabic and Urdu need a terminal that handles right-to-left text (Konsole, recent GNOME Terminal); in others the letters can come out in the wrong order.
+
 ## Settings
 
 Run `e ultra` to open the settings. That's where you choose what `e` asks about, how much detail it shows, and a few other options.

@@ -288,6 +288,57 @@ lang indonesian "Apakah orang-orang mencintaiku?" "ya tidak mungkin"
 lang german     "Lieben mich die Leute?"          "ja nein vielleicht"
 lang japanese   "みんな私のこと好き？"              "はい いいえ たぶん"
 
+# ── other languages: the request is understood and the reply comes back in it ─
+said_has() {
+  local want="$1"; shift
+  local got; got=$(said "$@")
+  if [[ "$got" == *"$want"* ]]; then pass=$((pass+1))
+  else fail=$((fail+1)); printf 'FAIL  e %s\n      want: *%s*\n      got: %s\n' "$*" "$want" "$got"; fi
+}
+expect "--sort=-%mem"   "qué está usando mi ram"
+expect "-size +5M"      "busca pdf de más de 5mb"
+expect "mv -iv"         "mueve Documents/notes.txt a descargas"
+said_has "Muestra"      "cuánto espacio tengo"
+expect "--sort=-%mem"   "qu'est-ce qui utilise ma ram"
+expect "install -y vlc" "installe vlc"
+expect "pwd"            "où suis-je"
+said_has "Affiche"      "batterie"
+expect "mv -iv"         "move Documents/notes.txt para downloads"
+expect "command -v git" "o git está instalado"
+said_has "Mostra"       "que horas são"
+expect "--sort=-%mem"   "что занимает мою память"
+expect "remove -y vlc"  "удали программу vlc"
+expect "tail -n 20"     "последние 20 строк Documents/notes.txt"
+said_has "Показывает"   "который час"
+expect "--sort=-%mem"   "什么占用了我的内存"
+expect "shutdown +10"   "10分钟后关机"
+expect "tail -n 20"     "Documents/notes.txt最后20行"
+said_has "显示"          "现在几点"
+expect "-size +5M"      "5mb से बड़ी pdf ढूँढो"
+expect "mv -iv"         "Documents/notes.txt को डाउनलोड्स में ले जाओ"
+expect "mkdir -pv photos2" "photos2 नाम का फ़ोल्डर बनाओ"
+said_has "दिखाता"        "कितने बजे हैं"
+expect "command -v git" "کیا git انسٹال ہے"
+expect "Downloads"      "ڈاؤن لوڈز میں کیا ہے"
+said_has "سمجھتا"        "مدد"
+expect "-size +5M"      "ابحث عن pdf أكبر من 5mb"
+expect "shutdown +10"   "أطفئ الحاسوب بعد 10 دقائق"
+said_has "يعرض"          "كم الساعة"
+expect "--sort=-%mem"   "আমার র‍্যাম কে ব্যবহার করছে"
+expect "shutdown +10"   "১০ মিনিট পরে কম্পিউটার বন্ধ করো"
+expect "Downloads"      "ডাউনলোডসে কী আছে"
+said_has "দেখায়"         "কটা বাজে"
+# English stays English, even with words other languages share
+expect "mv -iv"         "move Documents/notes.txt to downloads"
+said_has "Shows how full" "show disk space"
+expect_not "Muestra"    "delete old.log"
+# a fixed language answers English requests in that language
+run ultra set lang es >/dev/null
+said_has "Muestra"      "show disk space"
+says "Idioma"           ultra show
+run ultra set lang auto >/dev/null
+said_has "Shows how full" "show disk space"
+
 echo
 echo "$pass passed, $fail failed"
 (( fail == 0 ))

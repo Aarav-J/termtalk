@@ -79,10 +79,17 @@ settings_value() {
   fi
 }
 
+# width of the label column: the longest label in the current language
+_set_col() {
+  local k w=20 d
+  for k in "${E_SETTING_KEYS[@]}"; do d=$(_dw "$(_t "${E_SET_LABEL[$k]}")"); (( d + 1 > w )) && w=$(( d + 1 )); done
+  echo "$w"
+}
+
 settings_show() {
-  local k
+  local k col; col=$(_set_col)
   for k in "${E_SETTING_KEYS[@]}"; do
-    echo "  $(_pad "$(_t "${E_SET_LABEL[$k]}")" 30) $(settings_value "$k")"
+    echo "  $(_pad "$(_t "${E_SET_LABEL[$k]}")" "$col") $(settings_value "$k")"
   done
   echo -e "\n  ${CD}$(_t 'Saved in %s' "$E_CONFIG")${C0}"
 }
@@ -109,16 +116,16 @@ settings_set() {
   E_SET[$k]="$v"
   settings_save
   [[ "$k" == lang ]] && { local u="$v"; [[ "$u" == auto ]] && u=$(_lang_from_env); _lang_load "$u" || true; }
-  echo "  $(_pad "$(_t "${E_SET_LABEL[$k]}")" 30) $(settings_value "$k")"
+  echo "  $(_t "${E_SET_LABEL[$k]}"): $(settings_value "$k")"
 }
 
 settings_menu() {
-  local sel k i
+  local sel k i col
   local -a labels=()
   while true; do
-    labels=()
+    labels=(); col=$(_set_col)
     for k in "${E_SETTING_KEYS[@]}"; do
-      labels+=("$(_pad "$(_t "${E_SET_LABEL[$k]}")" 30) [$(settings_value "$k")]")
+      labels+=("$(_pad "$(_t "${E_SET_LABEL[$k]}")" "$col") [$(settings_value "$k")]")
     done
     labels+=("$(_t 'Reset to defaults')" "$(_t 'Done')")
     sel=$(helper_box "e ultra: $(_t settings)" "$(_t 'Pick a setting to change it')" "${labels[@]}")
