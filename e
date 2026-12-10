@@ -419,18 +419,18 @@ _extract_cmd() {
 
 _e_about() {
   local -a lab=("$(_t 'System:')" "$(_t 'Kernel:')" "$(_t 'CPU:')" "$(_t 'Memory:')" "$(_t 'Disk:')" "$(_t 'Up for:')")
-  local w=8 x pn cpu u t p
-  for x in "${lab[@]}"; do (( $(_dw "$x") + 1 > w )) && w=$(( $(_dw "$x") + 1 )); done
+  local lw=8 x pn cpu u tot p
+  for x in "${lab[@]}"; do (( $(_dw "$x") + 1 > lw )) && lw=$(( $(_dw "$x") + 1 )); done
   pn=$( . /etc/os-release 2>/dev/null; echo "${PRETTY_NAME:-}" )
   cpu=$(grep -m1 "model name" /proc/cpuinfo 2>/dev/null | cut -d: -f2- | sed "s/^ *//")
-  echo "$(_pad "${lab[0]}" $w) ${pn:-$(uname -s)}"
-  echo "$(_pad "${lab[1]}" $w) $(uname -r)"
-  echo "$(_pad "${lab[2]}" $w) ${cpu:-?} ($(_t '%s cores' "$(nproc 2>/dev/null || echo ?)"))"
-  read -r u t < <(free -h 2>/dev/null | awk '/^Mem/ {print $3, $2}') || true
-  [[ -n "${u:-}" ]] && echo "$(_pad "${lab[3]}" $w) $(_t '%s used of %s' "$u" "$t")"
-  read -r u t p < <(df -h / 2>/dev/null | awk 'NR==2 {print $3, $2, $5}') || true
-  [[ -n "${u:-}" ]] && echo "$(_pad "${lab[4]}" $w) $(_t '%s used of %s (%s full)' "$u" "$t" "$p")"
-  x=$(uptime -p 2>/dev/null | sed "s/^up //") && [[ -n "$x" ]] && echo "$(_pad "${lab[5]}" $w) $x"
+  echo "$(_pad "${lab[0]}" $lw) ${pn:-$(uname -s)}"
+  echo "$(_pad "${lab[1]}" $lw) $(uname -r)"
+  echo "$(_pad "${lab[2]}" $lw) ${cpu:-?} ($(_t '%s cores' "$(nproc 2>/dev/null || echo ?)"))"
+  read -r u tot < <(free -h 2>/dev/null | awk '/^Mem/ {print $3, $2}') || true
+  [[ -n "${u:-}" ]] && echo "$(_pad "${lab[3]}" $lw) $(_t '%s used of %s' "$u" "$tot")"
+  read -r u tot p < <(df -h / 2>/dev/null | awk 'NR==2 {print $3, $2, $5}') || true
+  [[ -n "${u:-}" ]] && echo "$(_pad "${lab[4]}" $lw) $(_t '%s used of %s (%s full)' "$u" "$tot" "$p")"
+  x=$(uptime -p 2>/dev/null | sed "s/^up //") && [[ -n "$x" ]] && echo "$(_pad "${lab[5]}" $lw) $x"
   return 0
 }
 _e_battery() {
@@ -459,9 +459,9 @@ _e_empty_trash() {
   _t 'Trash is empty.'; echo
 }
 _e_simple_disk() {
-  local f s u a p m
+  local s u p m
   df -h -x tmpfs -x devtmpfs -x squashfs -x overlay -x efivarfs 2>/dev/null | awk 'NR>1 {print $1, $2, $3, $4, $5, $6}' |
-    while read -r f s u a p m; do _t '%s: %s used of %s (%s full)' "$m" "$u" "$s" "$p"; echo; done
+    while read -r _ s u _ p m; do _t '%s: %s used of %s (%s full)' "$m" "$u" "$s" "$p"; echo; done
 }
 _e_installed() {
   if command -v "$1" >/dev/null; then echo "$(_t 'yes:') $(command -v "$1")"
@@ -947,14 +947,14 @@ fi
 
 # ── PACKAGES ──────────────────────────────────────────────────────────────────
 _pkg_list() {
-  local out="" w
-  for w in $1; do
-    w="${w%,}"; w="${w,,}"
-    case "$w" in and|the|a|an|package|packages|app|apps|program|programs|please|for|me|"&"|"") continue ;; esac
-    [[ "$w" =~ ^[a-z0-9@][a-z0-9._+@/-]*$ ]] || { echo "BAD:$w"; return 1; }
-    out+="${out:+ }$w"
+  local pl="" pw
+  for pw in $1; do
+    pw="${pw%,}"; pw="${pw,,}"
+    case "$pw" in and|the|a|an|package|packages|app|apps|program|programs|please|for|me|"&"|"") continue ;; esac
+    [[ "$pw" =~ ^[a-z0-9@][a-z0-9._+@/-]*$ ]] || { echo "BAD:$pw"; return 1; }
+    pl+="${pl:+ }$pw"
   done
-  echo "$out"
+  echo "$pl"
 }
 
 if [[ -z "$CMD" ]]; then

@@ -1,3 +1,4 @@
+# shellcheck shell=bash disable=SC2034,SC2154
 # Русский: replies, and the words e understands. Made by gen.py
 E_YES='д да y'
 TR=(

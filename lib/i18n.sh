@@ -3,6 +3,7 @@
 # Replies come from lib/lang/<code>.sh. Requests in another language are turned
 # into the English phrases e already understands, using the same files.
 
+# shellcheck disable=SC2034  # used by lib/settings.sh
 E_LANGS=(en zh hi es fr ar bn pt ru ur)
 E_LANG_NAMES=("English" "中文" "हिन्दी" "Español" "Français" "العربية" "বাংলা" "Português" "Русский" "اردو")
 declare -A TR=()
@@ -10,6 +11,7 @@ declare -A E_DICT=()
 E_DICT_MAX=1
 E_YES=""
 E_UI_LANG=en
+# shellcheck disable=SC2034  # read by e
 E_IN_LANG=""
 
 # bash needs a UTF-8 locale to see characters instead of bytes
