@@ -83,7 +83,7 @@ expect "du -sh"                    "what's using space in downloads"
 expect "uname, free, df"           about this computer
 expect "power_supply/BAT"          battery
 expect "ping 1.1.1.1"              am i online
-expect "ip addr show"              "what's my ip"
+if command -v ip &>/dev/null; then expect "ip addr show" "what's my ip"; else expect "fib_trie" "what's my ip"; fi
 expect "ifconfig.me"               "what's my public ip"
 expect "os-release"                "which linux is this"
 expect "thermal"                   "is my cpu too hot"

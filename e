@@ -504,7 +504,8 @@ if [[ -z "$CMD" ]]; then
   elif [[ "$I" =~ (public|external|outside)[[:space:]]+ip ]]; then
     CMD="curl -s https://ifconfig.me; echo";                   INTENT="public-ip"
   elif [[ "$I" =~ (my ip|ip address|what.s (my|the) ip|what is (my|the) ip|local ip) ]]; then
-    CMD="ip addr show | grep 'inet ' | awk '{print \$2}'";   INTENT="network"
+    if command -v ip &>/dev/null; then CMD="ip addr show | grep 'inet ' | awk '{print \$2}'"
+    else CMD="awk '/32 host/ {print f} {f=\$2}' /proc/net/fib_trie 2>/dev/null | grep -v '^127\\.' | sort -u"; fi;                                          INTENT="network"
   elif [[ "$I" =~ (network|wifi|interface)[[:space:]]*(status|info|up|down) ]]; then
     CMD="ip link show && ip addr show";                        INTENT="network"
   elif [[ "$I" =~ (memory|ram)[[:space:]]*(usage|free|left|info|status) ]]; then
@@ -1159,7 +1160,7 @@ else
   [[ -n "$_why" ]] && printf "     ${CD}%s${C0}\n" "$_why"
 fi
 
-$DRY_RUN && exit 0
+$DRY_RUN && { echo -e "\n  ${CD}Dry run: nothing was changed.${C0}"; exit 0; }
 
 if [[ "$CMD" == ps\ * ]] && ! command -v ps &>/dev/null; then
   echo -e "  ${CR}e:${C0} listing programs needs ps. Get it with: e install procps"
@@ -1217,3 +1218,4 @@ if (( rc != 0 && rc != 130 )); then
   (( rc == 127 )) && echo -e "  ${CD}A program it needs isn't installed. Try: e install ${CMD%% *}${C0}"
   exit "$rc"
 fi
+[[ "$INTENT" == kill ]] && echo -e "  ${CG}Closed ${KILL_NAME}.${C0}"
