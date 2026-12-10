@@ -5,6 +5,7 @@
 #   ./install.sh --user        ~/.local
 #   ./install.sh --prefix DIR
 set -e
+umask 022
 
 E_VERSION="1.1"
 REPO_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -43,14 +44,13 @@ cp -r "${REPO_DIR}/lib/."      "${DEST}/lib/"
 cp    "${REPO_DIR}/e"          "${DEST}/e"
 cp    "${REPO_DIR}/hooks.example.sh" "${DEST}/" 2>/dev/null || true
 
-chmod +x "${DEST}/e"
-chmod +x "${DEST}"/lib/*.sh
+chmod 755 "${DEST}" "${DEST}/lib" "${DEST}/e" "${DEST}"/lib/*.sh
 
 cat > "$BIN" << EOF
 #!/bin/sh
 exec bash "${DEST}/e" "\$@"
 EOF
-chmod +x "$BIN"
+chmod 755 "$BIN"
 
 echo "  Wrapper:  ${BIN}"
 echo "  Source:   ${DEST}/e"
