@@ -147,7 +147,7 @@ _to_en() {
       if [[ "$t2" != *[一-鿿]* ]]; then seg+=("$t2"); continue; fi
       i=0; unk=""
       while (( i < ${#t2} )); do
-        for (( n=6; n>=1; n-- )); do
+        for (( n=10; n>=1; n-- )); do
           key="${t2:i:n}"
           (( ${#key} == n )) || continue
           if [[ -n "${E_DICT[$key]+x}" ]]; then

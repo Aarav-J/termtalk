@@ -641,6 +641,12 @@ if [[ -z "$CMD" ]]; then
       echo -e "  ${CY}e:${C0} $(_t '%s already exists. Nothing to do.' "${CB}${TARGET}${C0}")"; exit 0
     fi
     CMD="touch $(_q "$TARGET") && echo $(_q "$(_t 'created %s' "$TARGET")")"; INTENT="new-file"
+  elif [[ "$INPUT" =~ ^(show[[:space:]]+)?(of[[:space:]]+)?([^[:space:]]+)[[:space:]]+(last|first)[[:space:]]+([0-9]+)[[:space:]]+lines?$ ]] \
+    && [[ -f "$(_path "${BASH_REMATCH[3]}")" ]]; then
+    # "notes.txt last 20 lines": the word order of Chinese, Hindi and friends
+    _which="${BASH_REMATCH[4],,}"; _nl="${BASH_REMATCH[5]}"; TARGET=$(_path "${BASH_REMATCH[3]}")
+    [[ "$_which" == last ]] && CMD="tail -n ${_nl} $(_q "$TARGET")" || CMD="head -n ${_nl} $(_q "$TARGET")"
+    INTENT="view-lines"
   elif [[ "$INPUT" =~ (([0-9]+)[[:space:]]+)?(last|first)[[:space:]]+([0-9]+[[:space:]]+)?lines?([[:space:]]+(of|in|from))?[[:space:]]+(.+)$ ]]; then
     _which="${BASH_REMATCH[3],,}"; _nl="${BASH_REMATCH[4]// /}"; _nl="${_nl:-${BASH_REMATCH[2]}}"; TARGET=$(_path "${BASH_REMATCH[7]}")
     [[ -f "$TARGET" ]] || { echo -e "  ${CR}e:${C0} $(_t "there's no file called %s" "${CB}${TARGET}${C0}")"; exit 1; }
@@ -843,9 +849,9 @@ _PC="(the[[:space:]]+|my[[:space:]]+|this[[:space:]]+)?(computer|pc|system|machi
 if [[ -z "$CMD" ]]; then
   if   [[ "$I" =~ ^(cancel|abort|stop)[[:space:]]+(the[[:space:]]+)?(shutdown|reboot|restart) ]]; then
     CMD="sudo shutdown -c"; INTENT="power-cancel"
-  elif [[ "$I" =~ ^(shut[[:space:]]?down|power[[:space:]]off|turn[[:space:]]off|poweroff|reboot|restart)([[:space:]]+${_PC})?[[:space:]]+in[[:space:]]+([0-9]+)[[:space:]]*(minutes?|mins?|m|hours?|hrs?|h)$ ]]; then
-    MINS="${BASH_REMATCH[5]}"
-    [[ "${BASH_REMATCH[6]}" == h* ]] && MINS=$(( MINS * 60 ))
+  elif [[ "$I" =~ ^(shut[[:space:]]?down|power[[:space:]]off|turn[[:space:]]off|poweroff|reboot|restart)([[:space:]]+${_PC})?[[:space:]]+(in[[:space:]]+|after[[:space:]]+)?([0-9]+)[[:space:]]*(minutes?|mins?|m|hours?|hrs?|h)$ ]]; then
+    MINS="${BASH_REMATCH[6]}"
+    [[ "${BASH_REMATCH[7]}" == h* ]] && MINS=$(( MINS * 60 ))
     [[ "$I" =~ ^(reboot|restart) ]] && CMD="sudo shutdown -r +${MINS}" || CMD="sudo shutdown +${MINS}"
     IS_DESTRUCTIVE=true; INTENT="power-later"
   elif [[ "$I" =~ ^(restart|reboot)([[:space:]]+now)?([[:space:]]+${_PC})?([[:space:]]+now)?$ ]]; then
