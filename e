@@ -1,0 +1,1140 @@
+#!/usr/bin/env bash
+# e ultra: plain-English commands for the Linux terminal
+# https://github.com/kalshux/e-ultra-
+# Usage: e <anything you'd say out loud>
+set -euo pipefail
+
+VERSION="1.0"
+HISTORY_FILE="${XDG_DATA_HOME:-$HOME/.local/share}/e-ultra/history"
+E_HOOK="${E_HOOK:-}"
+SELF="$0"
+_TTY=""; [[ -c /dev/tty ]] && _TTY="/dev/tty" || true
+_TTYOUT="${_TTY:-/dev/stderr}"
+
+C0='\033[0m'; CG='\033[32m'; CY='\033[33m'; CR='\033[31m'
+CL='\033[38;5;117m'; CD='\033[2m'; CB='\033[1m'
+
+# ─────────────────────────────────────────────────────────────────────────────
+# UI HELPERS
+# ─────────────────────────────────────────────────────────────────────────────
+_H="──────────────────────────────────────────────────"   # 50 dashes → box inner=50
+
+# _tty_read VAR [default]  — reads from /dev/tty if available, else stdin
+_tty_read() {
+  local -n _r="$1"; local _d="${2:-}"
+  { read -r _r < /dev/tty; } 2>/dev/null \
+    || { read -r _r 2>/dev/null; } \
+    || _r="$_d"
+  [[ -z "$_r" ]] && _r="$_d" || true
+}
+
+# helper_box TITLE PROMPT item...  →  echoes selected 1-based index or 0
+helper_box() {
+  local title="$1" prompt="$2"; shift 2
+  local -a items=("$@"); local n=${#items[@]}
+
+  if command -v dialog &>/dev/null && [[ -t 0 && -n "$_TTY" ]]; then
+    local da=()
+    for i in "${!items[@]}"; do da+=("$((i+1))" "${items[$i]}"); done
+    local sel
+    sel=$(dialog --clear --title " $title " --menu "$prompt" 20 62 "$n" \
+          "${da[@]}" 2>&1 > "$_TTY") && echo "$sel" || echo "0"
+    clear > "$_TTY"; return
+  fi
+
+  if command -v whiptail &>/dev/null && [[ -t 0 && -n "$_TTY" ]]; then
+    local wa=()
+    for i in "${!items[@]}"; do wa+=("$((i+1))" "${items[$i]}"); done
+    local sel
+    sel=$(whiptail --title " $title " --menu "$prompt" 20 62 "$n" \
+          "${wa[@]}" 2>&1 > "$_TTY") && echo "$sel" || echo "0"; return
+  fi
+
+  {
+    echo -e "\n  ${CL}╭${_H}╮${C0}"
+    printf "  ${CL}│${C0}  ${CB}%-46s${C0}  ${CL}│${C0}\n"  "$title"
+    echo -e "  ${CL}├${_H}┤${C0}"
+    printf "  ${CL}│${C0}  ${CD}%-46s${C0}  ${CL}│${C0}\n"  "$prompt"
+    echo -e "  ${CL}├${_H}┤${C0}"
+    for i in "${!items[@]}"; do
+      printf "  ${CL}│${C0}  ${CG}%-3s${C0}%-43s  ${CL}│${C0}\n"  "$((i+1)))" "${items[$i]}"
+    done
+    printf "  ${CL}│${C0}  ${CD}%-3s%-43s${C0}  ${CL}│${C0}\n"  "q)" "cancel"
+    echo -e "  ${CL}╰${_H}╯${C0}"
+    printf "\n  Choose [1-%d/q]: " "$n"
+  } > "$_TTYOUT"
+
+  local sel; _tty_read sel "0"
+  if [[ "$sel" == "q" || -z "$sel" || "$sel" == "0" ]]; then
+    echo "0"
+  elif [[ "$sel" =~ ^[0-9]+$ ]] && (( sel >= 1 && sel <= n )); then
+    echo "$sel"
+  else
+    echo "0"
+  fi
+}
+
+# ask_input PROMPT  →  echoes user input (empty on cancel)
+ask_input() {
+  local prompt="$1"
+
+  if command -v dialog &>/dev/null && [[ -t 0 && -n "$_TTY" ]]; then
+    local v
+    v=$(dialog --clear --title " e ultra " --inputbox "$prompt" 8 56 "" \
+        2>&1 > "$_TTY") && echo "$v" || echo ""
+    clear > "$_TTY"; return
+  fi
+
+  if command -v whiptail &>/dev/null && [[ -t 0 && -n "$_TTY" ]]; then
+    local v
+    v=$(whiptail --title " e ultra " --inputbox "$prompt" 8 56 "" \
+        2>&1 > "$_TTY") && echo "$v" || echo ""; return
+  fi
+
+  {
+    echo -e "\n  ${CL}╭${_H}╮${C0}"
+    printf "  ${CL}│${C0}  ${CB}%-46s${C0}  ${CL}│${C0}\n"  "e ultra"
+    echo -e "  ${CL}├${_H}┤${C0}"
+    printf "  ${CL}│${C0}  ${CD}%-46s${C0}  ${CL}│${C0}\n"  "$prompt"
+    echo -e "  ${CL}╰${_H}╯${C0}"
+    printf "  ${CG}▶${C0} "
+  } > "$_TTYOUT"
+  local v; _tty_read v ""
+  [[ "$v" == "q" ]] && v=""
+  echo "$v"
+}
+
+# ─────────────────────────────────────────────────────────────────────────────
+# LIB MODULES  (sourced here so they share UI helpers + color vars)
+# ─────────────────────────────────────────────────────────────────────────────
+_E_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib"
+# shellcheck source=lib/distro.sh
+[[ -f "${_E_LIB_DIR}/distro.sh"  ]] && source "${_E_LIB_DIR}/distro.sh"  || true
+# shellcheck source=lib/apps.sh
+[[ -f "${_E_LIB_DIR}/apps.sh"    ]] && source "${_E_LIB_DIR}/apps.sh"    || true
+# shellcheck source=lib/images.sh
+[[ -f "${_E_LIB_DIR}/images.sh"  ]] && source "${_E_LIB_DIR}/images.sh"  || true
+# shellcheck source=lib/codegen.sh
+[[ -f "${_E_LIB_DIR}/codegen.sh" ]] && source "${_E_LIB_DIR}/codegen.sh" || true
+
+show_help() {
+  cat <<HELP
+e ${VERSION}: say what you want, e finds the command.
+
+  e what's eating my ram           e install vlc
+  e how much space do i have       e remove vlc
+  e find pdfs bigger than 5mb      e update everything
+  e find photos from this week     e is git installed
+  e what's my ip                   e restart bluetooth
+  e am i online                    e close firefox
+  e battery                        e open firefox
+  e about this computer            e extract backup.tar.gz
+  e move notes.txt to documents    e delete temp files in downloads
+
+  e            open the menu
+  e -n ...     show the command without running it
+  e --history  list what you ran before
+  e --version  print the version
+
+Anything that installs, deletes, closes programs or restarts asks first.
+HELP
+}
+
+DRY_RUN=false
+case "${1:-}" in
+  --version)      echo "e ${VERSION}"; exit 0 ;;
+  -h|--help|help) show_help; exit 0 ;;
+  --history)      cat "$HISTORY_FILE" 2>/dev/null || echo "(no history yet)"; exit 0 ;;
+  --refresh-apps) _apps_force_refresh; exit 0 ;;
+  -n|--dry-run)   DRY_RUN=true; shift ;;
+esac
+
+if [[ $# -eq 0 ]]; then
+  $DRY_RUN && { show_help; exit 0; }
+  _menu=(
+    "About this PC   (system, memory, disk, battery)"
+    "Find files      (by type, size, date, name)"
+    "Open an app     (search installed apps)"
+    "Browse images   (photos, pictures, search)"
+    "Clean up        (temp files, caches, trash)"
+    "Install or remove software"
+    "Install updates"
+    "Services        (start, stop, restart)"
+  )
+  command -v kal-theme &>/dev/null && _menu+=("Kal OS          (theme, desktop)")
+  _menu+=("Help            (examples of what to type)")
+  _E_MAINSEL=$(helper_box "e ultra ${VERSION}" "What do you want to do?" "${_menu[@]}")
+  (( _E_MAINSEL > 0 )) || exit 0
+  case "${_menu[$((_E_MAINSEL-1))]}" in
+    About*)    exec bash "$0" about this computer ;;
+    Find*)     exec bash "$0" find ;;
+    Open*)     exec bash "$0" open ;;
+    Browse*)   exec bash "$0" images ;;
+    Clean*)    exec bash "$0" clean up ;;
+    Install\ or*) exec bash "$0" install ;;
+    Install\ up*) exec bash "$0" update everything ;;
+    Services*) exec bash "$0" restart service ;;
+    Kal*)      exec bash "$0" kal theme status ;;
+    Help*)     show_help; exit 0 ;;
+  esac
+fi
+
+INPUT="$*"
+I="${INPUT,,}"
+I="${I//’/\'}"
+I="${I%%[?!.]}"
+shopt -s nocasematch
+set -f
+
+# ─────────────────────────────────────────────────────────────────────────────
+# ENTITY EXTRACTION HELPERS
+# ─────────────────────────────────────────────────────────────────────────────
+
+parse_size() {
+  local raw="$1"
+  if [[ "$raw" =~ ([0-9]+(\.[0-9]+)?)[[:space:]]*(kb?|mb?|gb?|bytes?|b) ]]; then
+    local num="${BASH_REMATCH[1]%.*}" unit="${BASH_REMATCH[3]}"
+    case "${unit:0:1}" in
+      k) SIZE_UNIT="k" ;;
+      m) SIZE_UNIT="M" ;;
+      g) SIZE_UNIT="G" ;;
+      b) SIZE_UNIT="c" ;;
+    esac
+    SIZE_VAL="$num"; return 0
+  fi
+  return 1
+}
+
+size_arg() {
+  case "$1" in
+    lt) echo "-size -${SIZE_VAL}${SIZE_UNIT}" ;;
+    gt) echo "-size +${SIZE_VAL}${SIZE_UNIT}" ;;
+    eq) echo "-size ${SIZE_VAL}${SIZE_UNIT}"  ;;
+  esac
+}
+
+size_op() {
+  local p="$1"
+  [[ "$p" =~ (under|less than|smaller than|below|at most|not bigger than) ]]  && { echo lt; return; }
+  [[ "$p" =~ (over|larger than|bigger than|above|more than|at least|exceeds) ]] && { echo gt; return; }
+  [[ "$p" =~ (exactly|equal to|sized) ]]                                       && { echo eq; return; }
+  echo ""
+}
+
+filetype_patterns() {
+  case "$1" in
+    midi|mid)                   echo '-name "*.mid" -o -name "*.midi"' ;;
+    image|images|photo|photos|picture|pictures)
+                                echo '-name "*.jpg" -o -name "*.jpeg" -o -name "*.png" -o -name "*.gif" -o -name "*.bmp" -o -name "*.webp" -o -name "*.svg"' ;;
+    video|videos|movie|movies|film|films)
+                                echo '-name "*.mp4" -o -name "*.mkv" -o -name "*.avi" -o -name "*.mov" -o -name "*.webm" -o -name "*.flv"' ;;
+    audio|music|sound|song|songs)
+                                echo '-name "*.mp3" -o -name "*.flac" -o -name "*.wav" -o -name "*.ogg" -o -name "*.m4a" -o -name "*.aac"' ;;
+    document|documents|doc|docs)
+                                echo '-name "*.pdf" -o -name "*.docx" -o -name "*.doc" -o -name "*.odt" -o -name "*.txt" -o -name "*.rtf"' ;;
+    pdf|pdfs)                   echo '-name "*.pdf"' ;;
+    text|txt)                   echo '-name "*.txt" -o -name "*.md" -o -name "*.log"' ;;
+    archive|archives|zip|zips|compressed)
+                                echo '-name "*.zip" -o -name "*.tar" -o -name "*.gz" -o -name "*.bz2" -o -name "*.xz" -o -name "*.7z" -o -name "*.rar"' ;;
+    script|scripts|bash|shell) echo '-name "*.sh" -o -name "*.bash" -o -name "*.zsh"' ;;
+    python|py)                  echo '-name "*.py"' ;;
+    code|source)                echo '-name "*.py" -o -name "*.js" -o -name "*.ts" -o -name "*.c" -o -name "*.cpp" -o -name "*.h" -o -name "*.go" -o -name "*.rs"' ;;
+    log|logs)                   echo '-name "*.log" -o -name "*.log.*"' ;;
+    temp|tmp|temporary)         echo '-name "*.tmp" -o -name "*.temp" -o -name "*~" -o -name "*.swp"' ;;
+    ext:*)                      echo "-iname \"*.${1#ext:}\"" ;;
+    *)                          echo "-name \"*${1}*\""  ;;
+  esac
+}
+
+resolve_location() {
+  case "$1" in
+    home|"my home"|"~")    echo "$HOME" ;;
+    downloads|download)    echo "$HOME/Downloads" ;;
+    desktop)               echo "$HOME/Desktop" ;;
+    documents|docs)        echo "$HOME/Documents" ;;
+    music)                 echo "$HOME/Music" ;;
+    pictures|photos)       echo "$HOME/Pictures" ;;
+    videos|movies)         echo "$HOME/Videos" ;;
+    tmp|temp|"/tmp")       echo "/tmp" ;;
+    root|"/")              echo "/" ;;
+    here|current|".")      echo "." ;;
+    *)                     echo "$1" ;;
+  esac
+}
+
+extract_location() {
+  local -a w
+  read -ra w <<< "$1"
+  local i cand next
+  for (( i=0; i<${#w[@]}-1; i++ )); do
+    [[ "${w[i]}" =~ ^(in|inside|from|within|under)$ ]] || continue
+    next=$(( i+1 ))
+    [[ "${w[next]}" =~ ^(my|the)$ ]] && (( next++ ))
+    (( next < ${#w[@]} )) || continue
+    cand=$(_path "${w[next]}")
+    [[ -d "$cand" ]] && { echo "$cand"; return; }
+  done
+  echo "."
+}
+
+extract_time() {
+  MTIME_ARG=""
+  [[ "$1" =~ older[[:space:]]than[[:space:]]([0-9]+)[[:space:]]day   ]] && { MTIME_ARG="+${BASH_REMATCH[1]}"; return; }
+  [[ "$1" =~ newer[[:space:]]than[[:space:]]([0-9]+)[[:space:]]day   ]] && { MTIME_ARG="-${BASH_REMATCH[1]}"; return; }
+  [[ "$1" =~ (modified|created)[[:space:]]today                       ]] && { MTIME_ARG="-1";  return; }
+  [[ "$1" =~ yesterday                                                 ]] && { MTIME_ARG="1";   return; }
+  [[ "$1" =~ (this week|last[[:space:]]7[[:space:]]days|past week)    ]] && { MTIME_ARG="-7";  return; }
+  [[ "$1" =~ (this month|last[[:space:]]30[[:space:]]days|past month) ]] && { MTIME_ARG="-30"; return; }
+  [[ "$1" =~ (last|past)[[:space:]]([0-9]+)[[:space:]]day             ]] && { MTIME_ARG="-${BASH_REMATCH[2]}"; return; }
+  return 0
+}
+
+_path() {
+  local p="$1"
+  p="${p#\"}"; p="${p%\"}"; p="${p#\'}"; p="${p%\'}"
+  p="${p/#\~/$HOME}"
+  if [[ ! -e "$p" && "$p" == */* && "$p" != /* ]]; then
+    local first="${p%%/*}" r
+    r=$(resolve_location "$first")
+    [[ "$r" != "$first" ]] && p="$r/${p#*/}"
+  fi
+  resolve_location "$p"
+}
+
+_q() { printf '%q' "$1"; }
+
+_extract_cmd() {
+  local f; f=$(_q "$1")
+  case "$1" in
+    *.tar.gz|*.tgz|*.tar.xz|*.txz|*.tar.bz2|*.tbz2|*.tar.zst|*.tar) echo "tar -xvf $f" ;;
+    *.zip)  echo "unzip $f" ;;
+    *.7z)   echo "7z x $f" ;;
+    *.rar)  echo "unrar x $f" ;;
+    *.gz)   echo "gunzip -k $f" ;;
+    *.xz)   echo "unxz -k $f" ;;
+    *.bz2)  echo "bunzip2 -k $f" ;;
+    *.zst)  echo "unzstd $f" ;;
+    *)      echo "echo \"e doesn't know how to extract $f\"" ;;
+  esac
+}
+
+ABOUT_CMD='. /etc/os-release 2>/dev/null; echo "System:  ${PRETTY_NAME:-$(uname -s)}"; echo "Kernel:  $(uname -r)"; echo "CPU:     $(grep -m1 "model name" /proc/cpuinfo 2>/dev/null | cut -d: -f2- | sed "s/^ *//") ($(nproc) cores)"; free -h | awk "/^Mem/ {print \"Memory:  \" \$3 \" used of \" \$2}"; df -h / | awk "NR==2 {print \"Disk:    \" \$3 \" used of \" \$2 \" (\" \$5 \" full)\"}"; echo "Up for:  $(uptime -p 2>/dev/null | sed "s/^up //")"'
+BATTERY_CMD='found=0; for b in /sys/class/power_supply/BAT*; do [ -e "$b/capacity" ] || continue; found=1; echo "${b##*/}: $(cat "$b/capacity")% ($(cat "$b/status" 2>/dev/null | tr "[:upper:]" "[:lower:]"))"; done; [ "$found" = 1 ] || echo "No battery found (this looks like a desktop)."'
+DISK_CMD="df -h -x tmpfs -x devtmpfs -x squashfs -x overlay -x efivarfs 2>/dev/null || df -h"
+ONLINE_CMD='if ping -c 2 -W 3 1.1.1.1 >/dev/null 2>&1 || curl -sI -m 5 https://example.com >/dev/null 2>&1; then if getent hosts example.com >/dev/null 2>&1; then echo "Online. Internet and DNS both work."; else echo "Connected, but names are not resolving (DNS problem)."; fi; else echo "Offline. Check your Wi-Fi or cable."; fi'
+
+# ─────────────────────────────────────────────────────────────────────────────
+# INTENT CLASSIFICATION + COMMAND BUILDER
+# ─────────────────────────────────────────────────────────────────────────────
+CMD=""
+INTENT=""
+IS_DESTRUCTIVE=false
+
+# ── ALIASES / SHORT FORMS ─────────────────────────────────────────────────────
+if [[ -z "$CMD" ]]; then
+  case "$I" in
+    mem|memory|ram)                CMD="free -h";                                   INTENT="system" ;;
+    cpu|processor)                 CMD="lscpu | grep -E 'Model name|^CPU\(s\)|MHz'"; INTENT="system" ;;
+    disk|storage|space|df)         CMD="$DISK_CMD";                                     INTENT="disk"   ;;
+    net|network|wifi|inet)         CMD="ip addr show | grep -E 'inet |state'";      INTENT="network";;
+    proc|ps|processes|tasks)       CMD="ps aux --sort=-%cpu | head -15";            INTENT="process";;
+    temp|temperature|thermal)      CMD="cat /sys/class/thermal/thermal_zone*/temp 2>/dev/null | awk '{printf \"%.1f\xc2\xb0C\\n\",\$1/1000}'"; INTENT="system" ;;
+    top|htop|monitor)              CMD="top";                                        INTENT="process";;
+    uptime)                        CMD="uptime -p 2>/dev/null || uptime";           INTENT="system" ;;
+    ports|listening)               CMD="ss -tlnp";                                  INTENT="network";;
+    who|users|logged)              CMD="who";                                        INTENT="system" ;;
+    logs|journal|syslog)           CMD="journalctl -n 50 --no-pager 2>/dev/null || tail -50 /var/log/syslog 2>/dev/null"; INTENT="system" ;;
+    services|daemons)              CMD="systemctl list-units --type=service --state=running 2>/dev/null || service --status-all 2>/dev/null"; INTENT="service-list" ;;
+    history)                       CMD="cat \"$HISTORY_FILE\" 2>/dev/null || echo '(no history)'"; INTENT="history" ;;
+    battery|bat|power|charge)      CMD="$BATTERY_CMD";                              INTENT="battery" ;;
+    online|internet|ping)          CMD="$ONLINE_CMD";                               INTENT="online" ;;
+    about|specs|sysinfo|info)      CMD="$ABOUT_CMD";                                INTENT="about" ;;
+  esac
+fi
+
+if [[ -z "$CMD" ]]; then
+  if [[ "$I" =~ (about this (computer|pc|machine|laptop)|system info|my specs|what (computer|pc|hardware) (is this|do i have)) ]]; then
+    CMD="$ABOUT_CMD"; INTENT="about"
+  elif [[ "$I" =~ (battery|charge level|how much charge|charging) ]]; then
+    CMD="$BATTERY_CMD"; INTENT="battery"
+  elif [[ "$I" =~ (am i (online|connected)|internet (working|down|up)|is the internet|check (the )?(internet|connection)|no internet) ]]; then
+    CMD="$ONLINE_CMD"; INTENT="online"
+  elif [[ "$I" =~ (wifi|wi-fi|wireless)[[:space:]]+(networks|list|nearby|available) || "$I" =~ (available|nearby)[[:space:]]+(wifi|wi-fi|networks) ]]; then
+    CMD="nmcli device wifi list 2>/dev/null || echo 'nmcli not found. Is NetworkManager installed?'"; INTENT="wifi"
+  elif [[ "$I" =~ ^(is|check if)[[:space:]]+([a-z0-9._+-]+)[[:space:]]+(installed|available)$ ]] \
+    || [[ "$I" =~ ^(do i have|have i got)[[:space:]]+([a-z0-9._+-]+)([[:space:]]+installed)?$ ]]; then
+    PKG="${BASH_REMATCH[2]}"
+    CMD="command -v ${PKG} >/dev/null && echo \"yes: \$(command -v ${PKG})\" || echo 'no, ${PKG} is not installed (try: e install ${PKG})'"
+    INTENT="check-installed"
+  elif [[ "$INPUT" =~ ^(extract|unzip|unpack|untar|decompress)[[:space:]]+(.+)$ ]]; then
+    ARCHIVE=$(_path "${BASH_REMATCH[2]}")
+    CMD=$(_extract_cmd "$ARCHIVE"); INTENT="extract"
+  fi
+fi
+
+# ── FIND / SEARCH ─────────────────────────────────────────────────────────────
+_FILE_WORDS="midi mid image images photo photos picture pictures video videos movie movies audio music song songs document documents doc docs pdf pdfs text txt archive archives zip zips script scripts python code log logs temp tmp"
+if [[ -z "$CMD" ]] && ! [[ "$I" =~ (package|pkg) ]]; then
+  _find_trigger=false
+  [[ "$I" =~ ^(find|search|search[[:space:]]for|locate|look[[:space:]]for|where[[:space:]]is|where[[:space:]]are)[[:space:]] ]] && _find_trigger=true
+  if [[ "$I" =~ ^(show[[:space:]]me|list|get)[[:space:]] ]]; then
+    for word in files file $_FILE_WORDS; do
+      [[ " $I " == *" $word "* ]] && { _find_trigger=true; break; }
+    done
+  fi
+  if $_find_trigger; then
+    INTENT="find"
+    FTYPE=""
+    for word in $_FILE_WORDS; do
+      if [[ " $I " == *" $word "* || "$I" =~ ${word}[[:space:]]file ]]; then
+        FTYPE="$word"; break
+      fi
+    done
+    if [[ -z "$FTYPE" ]] && [[ "$I" =~ (^|[[:space:]])\*?\.([a-z0-9]+)([[:space:]]|$) ]]; then
+      FTYPE="ext:${BASH_REMATCH[2]}"
+    fi
+
+    SIZE_OP=""; SIZE_FIND=""
+    if parse_size "$I"; then
+      SIZE_OP=$(size_op "$I")
+      [[ -n "$SIZE_OP" ]] && SIZE_FIND=$(size_arg "$SIZE_OP")
+    fi
+    LOC=$(extract_location "$INPUT")
+    extract_time "$I"
+
+    NAME=""
+    if [[ "$INPUT" =~ (named|called)[[:space:]]+\"([^\"]+)\" || "$INPUT" =~ (named|called)[[:space:]]+([^[:space:]]+) ]]; then
+      NAME="${BASH_REMATCH[2]}"
+    elif [[ -z "$FTYPE" && -z "$SIZE_FIND" && -z "${MTIME_ARG:-}" ]]; then
+      _left=""
+      _skip=false
+      for w in $INPUT; do
+        $_skip && { _skip=false; continue; }
+        case "${w,,}" in
+          find|search|locate|look|where|is|are|for|me|my|all|the|a|an|file|files|show|list|get|any|every|that|with|of|folder) ;;
+          in|inside|from|within|under) _skip=true ;;
+          *) _left+="${_left:+ }$w" ;;
+        esac
+      done
+      [[ -n "$_left" && "$_left" != *" "* ]] && NAME="$_left"
+    fi
+
+    FIND_CMD="find $(_q "$LOC") -type f"
+    [[ -n "$FTYPE" ]]         && FIND_CMD+=" \( $(filetype_patterns "$FTYPE") \)"
+    if [[ -n "$NAME" ]]; then
+      [[ "$NAME" == *[*?]* ]] || NAME="*${NAME}*"
+      FIND_CMD+=" -iname $(_q "$NAME")"
+    fi
+    [[ -n "$SIZE_FIND" ]]       && FIND_CMD+=" ${SIZE_FIND}"
+    [[ -n "${MTIME_ARG:-}" ]]   && FIND_CMD+=" -mtime ${MTIME_ARG}"
+    FIND_CMD+=" -not -path '*/.*' 2>/dev/null"
+
+    if [[ "$I" =~ (biggest|largest|sort by size|by size) ]]; then
+      CMD="${FIND_CMD} -exec du -h {} + | sort -rh | head -20"
+    elif [[ "$I" =~ (newest|most recent|latest) ]]; then
+      CMD="${FIND_CMD} -exec ls -lt {} + | head -20"
+    elif [[ "$I" =~ (count|how many) ]]; then
+      CMD="${FIND_CMD} | wc -l"
+    else
+      CMD="${FIND_CMD} | head -200"
+    fi
+  fi
+fi
+
+# ── IMAGE BROWSER ─────────────────────────────────────────────────────────────
+if [[ -z "$CMD" ]]; then
+  _img_trigger=false
+  [[ "$I" =~ ^(images?|photos?|pictures?)[[:space:]]*$ ]]                          && _img_trigger=true
+  [[ "$I" =~ ^(show|browse|open|find)[[:space:]]+(my[[:space:]]*)?(images?|photos?|pictures?) ]] && _img_trigger=true
+  [[ "$I" =~ (photo|picture|image)[[:space:]]+(with|of|that|containing|showing) ]] && _img_trigger=true
+  [[ "$I" =~ i[[:space:]]want[[:space:]]a[[:space:]](photo|picture|image) ]]        && _img_trigger=true
+  if $_img_trigger; then
+    INTENT="images"
+    if declare -f _images_browse &>/dev/null; then
+      _images_browse "$I"
+    else
+      echo -e "  ${CY}Image browser not available (lib/images.sh not found).${C0}"
+    fi
+    exit 0
+  fi
+fi
+
+# ── DISK / SPACE ──────────────────────────────────────────────────────────────
+if [[ -z "$CMD" ]]; then
+  if [[ "$I" =~ (how much space|how much (free )?storage|disk usage|disk space|free space|storage|how big is|size of|running out of space|what.s using (my )?(space|disk))[[:space:]]*(.*) ]]; then
+    INTENT="disk"
+    TARGET=$(extract_location "in ${BASH_REMATCH[${#BASH_REMATCH[@]}-1]}")
+    [[ "$TARGET" == "." ]] && TARGET=$(extract_location "$INPUT")
+    if [[ "$I" =~ (breakdown|detail|verbose|what.s using|what is using|biggest folders) ]]; then
+      CMD="du -sh $(_q "$TARGET")/* 2>/dev/null | sort -rh | head -20"
+    elif [[ "$TARGET" != "." ]]; then
+      CMD="du -sh $(_q "$TARGET") 2>/dev/null"
+    else
+      CMD="$DISK_CMD"
+    fi
+  fi
+fi
+
+# ── SHOW / LIST ───────────────────────────────────────────────────────────────
+if [[ -z "$CMD" ]]; then
+  if   [[ "$I" =~ (whats|what.s|show|list|display)[[:space:]]+(running|active)[[:space:]]*(process|app|task) ]]; then
+    CMD="ps aux --sort=-%cpu | awk 'NR==1 || NR<=21'";       INTENT="process"
+  elif [[ "$I" =~ (eating.*(ram|memory)|most memory|most ram|top memory|highest memory) ]]; then
+    CMD="ps aux --sort=-%mem | awk 'NR==1 || (NR>1 && NR<=11)'"; INTENT="process"
+  elif [[ "$I" =~ (whats eating|what.s eating|most cpu|top cpu|highest cpu|(so|running|is) slow|slowing|lagging|freezing) ]]; then
+    CMD="ps aux --sort=-%cpu | awk 'NR==1 || (NR>1 && NR<=11)'"; INTENT="process"
+  elif [[ "$I" =~ (open port|listening port|active port|network connection) ]]; then
+    CMD="ss -tlnp";                                            INTENT="network"
+  elif [[ "$I" =~ (public|external|outside)[[:space:]]+ip ]]; then
+    CMD="curl -s https://ifconfig.me; echo";                   INTENT="public-ip"
+  elif [[ "$I" =~ (my ip|ip address|what.s (my|the) ip|what is (my|the) ip|local ip) ]]; then
+    CMD="ip addr show | grep 'inet ' | awk '{print \$2}'";   INTENT="network"
+  elif [[ "$I" =~ (network|wifi|interface)[[:space:]]*(status|info|up|down) ]]; then
+    CMD="ip link show && ip addr show";                        INTENT="network"
+  elif [[ "$I" =~ (memory|ram)[[:space:]]*(usage|free|left|info|status) ]]; then
+    CMD="free -h";                                             INTENT="system"
+  elif [[ "$I" =~ (cpu|processor)[[:space:]]*(info|model|usage|speed|load) ]]; then
+    CMD="lscpu | grep -E 'Model name|CPU\(s\)|MHz|Architecture'"; INTENT="system"
+  elif [[ "$I" =~ (uptime|how long.*running|since.*boot) ]]; then
+    CMD="uptime -p 2>/dev/null || uptime";                    INTENT="system"
+  elif [[ "$I" =~ (^|[[:space:]])(os|system|distro|linux|kernel)[[:space:]]*(version|name|release) || "$I" =~ (which|what)[[:space:]]+(linux|distro) ]]; then
+    CMD="cat /etc/os-release 2>/dev/null || uname -a";        INTENT="system"
+  elif [[ "$I" =~ (temperature|thermal|how hot|too hot|overheating|cpu temp) ]]; then
+    CMD="cat /sys/class/thermal/thermal_zone*/temp 2>/dev/null | awk '{printf \"%.1f\xc2\xb0C\\n\",\$1/1000}'"; INTENT="system"
+  elif [[ "$I" =~ (disk|drive|block|partition|mount)[[:space:]]*(list|show|info|status) || "$I" =~ (show|list)[[:space:]]+(disk|drive|block|partition) ]]; then
+    CMD="lsblk -o NAME,SIZE,TYPE,MOUNTPOINT,FSTYPE,LABEL 2>/dev/null || df -h"; INTENT="disk"
+  fi
+fi
+
+# ── DELETE / REMOVE ───────────────────────────────────────────────────────────
+_trash_or_rm() {
+  local p; p=$(_q "$1")
+  if command -v gio &>/dev/null; then echo "gio trash $p"
+  elif command -v trash-put &>/dev/null; then echo "trash-put $p"
+  elif [[ -d "$1" ]]; then echo "rm -r $p"
+  else echo "rm $p"
+  fi
+}
+
+_protected_path() {
+  local p; p=$(realpath -m "$1" 2>/dev/null || echo "$1")
+  [[ "$p" == "/" || "$p" == "$HOME" || "$p" == "/home" ]] && return 0
+  [[ "$p" =~ ^/(bin|boot|dev|etc|lib|lib32|lib64|opt|proc|root|run|sbin|srv|sys|usr|var)$ ]] && return 0
+  [[ "$p" =~ ^/(usr|etc|boot)/ ]] && return 0
+  return 1
+}
+
+if [[ -z "$CMD" ]]; then
+  if [[ "$I" =~ ^(delete|remove|erase|clean[[:space:]]up|wipe|trash|bin)[[:space:]] ]]; then
+    FTYPE=""
+    _no_loc=" $(sed -E 's/ (in|inside|from|within|under) (my |the )?[^ ]+/ /g' <<< " $I ") "
+    for word in temp tmp log logs cache midi images video videos audio archive archives; do
+      [[ "$_no_loc" == *" $word "* ]] && { FTYPE="$word"; break; }
+    done
+    [[ -n "$FTYPE" && ! "$_no_loc" =~ [[:space:]](files|file)[[:space:]] && ! "$FTYPE" =~ s$ ]] && FTYPE=""
+    SIZE_FIND=""
+    if parse_size "$I"; then
+      SIZE_OP=$(size_op "$I")
+      [[ -n "$SIZE_OP" ]] && SIZE_FIND=$(size_arg "$SIZE_OP")
+    fi
+    LOC=$(extract_location "$INPUT"); extract_time "$I"
+    if [[ -n "$FTYPE" || -n "$SIZE_FIND" || -n "${MTIME_ARG:-}" ]]; then
+      if _protected_path "$LOC"; then
+        echo -e "  ${CR}e:${C0} not bulk-deleting files in ${LOC}. Name a folder like downloads or /tmp."
+        exit 1
+      fi
+      DEL_FIND="find $(_q "$LOC") -type f"
+      [[ -n "$FTYPE" ]]           && DEL_FIND+=" \( $(filetype_patterns "$FTYPE") \)"
+      [[ -n "$SIZE_FIND" ]]       && DEL_FIND+=" ${SIZE_FIND}"
+      [[ -n "${MTIME_ARG:-}" ]]   && DEL_FIND+=" -mtime ${MTIME_ARG}"
+      DEL_FIND+=" -not -path '*/.*'"
+      CMD="${DEL_FIND} -print -delete 2>/dev/null"
+      INTENT="delete-bulk"; IS_DESTRUCTIVE=true
+    elif [[ "$INPUT" =~ ^[^[:space:]]+[[:space:]]+(the[[:space:]]+)?((file|folder|directory)[[:space:]]+)?(.+)$ ]]; then
+      _what="${BASH_REMATCH[4]}"
+      TARGET=$(_path "$_what")
+      if [[ ! -e "$TARGET" && "$_what" =~ ^(.+)[[:space:]]+(in|from|inside)[[:space:]]+(my[[:space:]]+|the[[:space:]]+)?([^[:space:]]+)$ ]]; then
+        _dir=$(_path "${BASH_REMATCH[4]}")
+        [[ -d "$_dir" ]] && TARGET="$_dir/${BASH_REMATCH[1]}"
+      fi
+      if [[ -e "$TARGET" || -L "$TARGET" ]]; then
+        if _protected_path "$TARGET"; then
+          echo -e "  ${CR}e:${C0} refusing to delete ${TARGET}. That would break your system or wipe your home folder."
+          exit 1
+        fi
+        CMD=$(_trash_or_rm "$TARGET"); INTENT="delete"; IS_DESTRUCTIVE=true
+      elif [[ "$I" =~ (file|folder|directory|\.|/) ]]; then
+        echo -e "  ${CR}e:${C0} there's no file or folder called ${CB}${TARGET}${C0}"
+        echo -e "  ${CD}Check the name with: e find ${TARGET##*/}${C0}"
+        exit 1
+      fi
+    fi
+  fi
+fi
+
+# ── MOVE / COPY ───────────────────────────────────────────────────────────────
+if [[ -z "$CMD" ]]; then
+  if [[ "$INPUT" =~ ^(move|mv|copy|cp|duplicate)[[:space:]]+(.+)[[:space:]]+(to|into|in)[[:space:]]+(.+)$ ]]; then
+    _verb="${BASH_REMATCH[1],,}"
+    SRC=$(_path "${BASH_REMATCH[2]}"); DST=$(_path "${BASH_REMATCH[4]}")
+    if [[ ! -e "$SRC" ]]; then
+      echo -e "  ${CR}e:${C0} there's no file or folder called ${CB}${SRC}${C0}"
+      exit 1
+    fi
+    if [[ "$_verb" =~ ^(move|mv)$ ]]; then
+      CMD="mv -iv $(_q "$SRC") $(_q "$DST")"; INTENT="move"
+    else
+      CMD="cp -riv $(_q "$SRC") $(_q "$DST")"; INTENT="copy"
+    fi
+  elif [[ "$INPUT" =~ ^(rename)[[:space:]]+(.+)[[:space:]]+(to|as)[[:space:]]+(.+)$ ]]; then
+    SRC=$(_path "${BASH_REMATCH[2]}"); DST="${BASH_REMATCH[4]}"
+    [[ -e "$SRC" ]] || { echo -e "  ${CR}e:${C0} there's no file or folder called ${CB}${SRC}${C0}"; exit 1; }
+    [[ "$DST" == */* ]] || DST="$(dirname "$SRC")/$DST"
+    CMD="mv -iv $(_q "$SRC") $(_q "$DST")"; INTENT="move"
+  elif [[ "$INPUT" =~ ^(make|create|new)[[:space:]]+(a[[:space:]]+)?(new[[:space:]]+)?(folder|directory|dir)[[:space:]]+(called[[:space:]]+|named[[:space:]]+)?(.+)$ ]]; then
+    CMD="mkdir -pv $(_q "$(_path "${BASH_REMATCH[6]}")")"; INTENT="mkdir"
+  fi
+fi
+
+# ── GIT ───────────────────────────────────────────────────────────────────────
+if [[ -z "$CMD" && "$I" =~ (^|[[:space:]])git([[:space:]]|$) ]]; then
+  [[ "$I" =~ git[[:space:]]+(status|changes|modified)       ]] && CMD="git status"
+  [[ "$I" =~ git[[:space:]]+(log|history|commits|past)      ]] && CMD="git log --oneline -15"
+  [[ "$I" =~ git[[:space:]]+(push|upload|sync up)           ]] && { CMD="git push"; IS_DESTRUCTIVE=true; }
+  [[ "$I" =~ git[[:space:]]+(pull|fetch|sync down|download) ]] && CMD="git pull"
+  [[ "$I" =~ git[[:space:]]+(add|stage)                     ]] && CMD="git add -A && git status"
+  [[ "$I" =~ git[[:space:]]+diff                            ]] && CMD="git diff"
+  [[ -n "$CMD" ]] && INTENT="git"
+fi
+
+# ── KAL OS ────────────────────────────────────────────────────────────────────
+if [[ -z "$CMD" ]] && command -v kal-theme &>/dev/null; then
+  [[ "$I" =~ (enable glass|glass mode|turn on glass|glassmorphism)   ]] && CMD="kal-theme glass"       && INTENT="kal"
+  [[ "$I" =~ (performance mode|disable glass|no blur|turn off glass) ]] && CMD="kal-theme performance" && INTENT="kal"
+  [[ "$I" =~ (theme status|current theme|what.*theme)                ]] && CMD="kal-theme status"      && INTENT="kal"
+fi
+if [[ -z "$CMD" && "$I" =~ ^(reload|restart)[[:space:]]+(the[[:space:]]+)?(bar|waybar|panel)$ ]] && command -v waybar &>/dev/null; then
+  CMD="pkill -x waybar; nohup waybar >/dev/null 2>&1 &"; INTENT="kal"
+fi
+
+# ── RESTART / SHUTDOWN ────────────────────────────────────────────────────────
+_PC="(the[[:space:]]+)?(computer|pc|system|machine|laptop|device)"
+if [[ -z "$CMD" ]]; then
+  if   [[ "$I" =~ ^(cancel|abort|stop)[[:space:]]+(the[[:space:]]+)?(shutdown|reboot|restart) ]]; then
+    CMD="sudo shutdown -c"; INTENT="power-cancel"
+  elif [[ "$I" =~ ^(shut[[:space:]]?down|power[[:space:]]off|turn[[:space:]]off|poweroff|reboot|restart)([[:space:]]+${_PC})?[[:space:]]+in[[:space:]]+([0-9]+)[[:space:]]*(minutes?|mins?|m|hours?|hrs?|h)$ ]]; then
+    MINS="${BASH_REMATCH[5]}"
+    [[ "${BASH_REMATCH[6]}" == h* ]] && MINS=$(( MINS * 60 ))
+    [[ "$I" =~ ^(reboot|restart) ]] && CMD="sudo shutdown -r +${MINS}" || CMD="sudo shutdown +${MINS}"
+    IS_DESTRUCTIVE=true; INTENT="power-later"
+  elif [[ "$I" =~ ^(restart|reboot)([[:space:]]+now)?([[:space:]]+${_PC})?([[:space:]]+now)?$ ]]; then
+    CMD="sudo reboot"; IS_DESTRUCTIVE=true; INTENT="power-reboot"
+  elif [[ "$I" =~ ^(shut[[:space:]]?down|power[[:space:]]off|turn[[:space:]]off|poweroff)([[:space:]]+now)?([[:space:]]+${_PC})?([[:space:]]+now)?$ ]]; then
+    CMD="sudo poweroff"; IS_DESTRUCTIVE=true; INTENT="power-off"
+  elif [[ "$I" =~ ^(sleep|suspend)([[:space:]]+${_PC})?$ ]]; then
+    CMD="systemctl suspend"; IS_DESTRUCTIVE=true; INTENT="power-sleep"
+  elif [[ "$I" =~ ^lock([[:space:]]+(the[[:space:]]+)?(screen|computer|pc))?$ ]]; then
+    CMD="loginctl lock-session"; INTENT="lock"
+  fi
+fi
+
+# ── SERVICE MANAGEMENT ────────────────────────────────────────────────────────
+_svc_alias() {
+  case "$1" in
+    wifi|wi-fi|network|networking|internet) echo "NetworkManager" ;;
+    printer|printers|printing)              echo "cups" ;;
+    ssh)                                    command -v sshd &>/dev/null && [[ -e /lib/systemd/system/ssh.service ]] && echo "ssh" || echo "sshd" ;;
+    *)                                      echo "$1" ;;
+  esac
+}
+
+_is_service() {
+  local n="$1"
+  [[ " ${E_KNOWN_SERVICES:-} " == *" $n "* ]] && return 0
+  case "${E_SVC_MGR:-}" in
+    systemd)    systemctl list-unit-files "${n}.service" --no-legend 2>/dev/null | grep -q . ;;
+    openrc|sysv) [[ -e "/etc/init.d/$n" ]] ;;
+    runit)      [[ -d "/etc/sv/$n" ]] ;;
+    *)          return 1 ;;
+  esac
+}
+
+if [[ -z "$CMD" ]]; then
+  SVC_ACTION=""; SVC_NAME=""
+  if [[ "$I" =~ ^(start|stop|restart|reload|enable|disable|status|turn[[:space:]]on|turn[[:space:]]off)[[:space:]]+(the[[:space:]]+)?(service[[:space:]]+)?([a-z0-9_.@-]+)([[:space:]]+service)?$ ]]; then
+    SVC_ACTION="${BASH_REMATCH[1]}"; SVC_NAME="${BASH_REMATCH[4]}"
+  elif [[ "$I" =~ ^(status[[:space:]]+of|is)[[:space:]]+(the[[:space:]]+)?([a-z0-9_.@-]+)[[:space:]]*(running|on|working)?$ && -n "${BASH_REMATCH[4]}${BASH_REMATCH[1]#is}" ]]; then
+    SVC_ACTION="status"; SVC_NAME="${BASH_REMATCH[3]}"
+  elif [[ "$I" =~ ^([a-z0-9_.@-]+)[[:space:]]+(start|stop|restart|reload|enable|disable|status)$ ]]; then
+    SVC_NAME="${BASH_REMATCH[1]}"; SVC_ACTION="${BASH_REMATCH[2]}"
+  fi
+  case "$SVC_ACTION" in "turn on") SVC_ACTION="start" ;; "turn off") SVC_ACTION="stop" ;; esac
+
+  if [[ -n "$SVC_NAME" && "$SVC_NAME" =~ ^(sound|audio)$ && "$SVC_ACTION" == "restart" ]]; then
+    CMD="systemctl --user restart pipewire pipewire-pulse wireplumber 2>/dev/null || pulseaudio -k"
+    INTENT="service-sound"
+  elif [[ -n "$SVC_NAME" ]]; then
+    _svc_real=$(_svc_alias "$SVC_NAME")
+    if _is_service "$_svc_real"; then
+      SVC_NAME="$_svc_real"
+      CMD=$(_svc "$SVC_ACTION" "$SVC_NAME")
+      [[ "$SVC_ACTION" != "status" ]] && IS_DESTRUCTIVE=true
+      INTENT="service"
+    elif [[ "$SVC_ACTION" == "stop" ]]; then
+      KILL_NAME="$SVC_NAME"
+    elif [[ "$SVC_ACTION" == "restart" ]] && pgrep -x "$SVC_NAME" &>/dev/null; then
+      CMD="pkill -x $(_q "$SVC_NAME"); sleep 1; nohup $(_q "$SVC_NAME") >/dev/null 2>&1 &"
+      IS_DESTRUCTIVE=true; INTENT="restart-app"
+    elif [[ "$SVC_ACTION" != "start" ]]; then
+      echo -e "  ${CY}There's no service or running program called ${CB}${SVC_NAME}${C0}${CY}.${C0}"
+      echo -e "  ${CD}See what's running with: e services${C0}"
+      exit 1
+    fi
+  fi
+fi
+
+# ── CLOSE / KILL PROGRAMS ─────────────────────────────────────────────────────
+if [[ -z "$CMD" ]]; then
+  FORCE=false
+  [[ "$I" =~ (force|-9|won.t close|frozen|not responding|hung) ]] && FORCE=true
+  if [[ -z "${KILL_NAME:-}" && "$I" =~ ^(force[[:space:]]+)?(kill|close|quit|exit|end|stop)[[:space:]]+(the[[:space:]]+)?((process|program|app|application)[[:space:]]+)?([a-z0-9_.+-]+)([[:space:]].*)?$ ]]; then
+    KILL_NAME="${BASH_REMATCH[6]}"
+  fi
+  if [[ -n "${KILL_NAME:-}" ]]; then
+    if ! command -v pkill &>/dev/null; then
+      echo -e "  ${CR}e:${C0} closing programs needs pkill. Get it with: e install procps"
+      exit 1
+    elif pgrep -x "$KILL_NAME" &>/dev/null; then
+      :
+    else
+      mapfile -t _cands < <(ps -eo comm= 2>/dev/null | grep -i -F -- "$KILL_NAME" | sort -u | head -8)
+      if (( ${#_cands[@]} == 1 )); then
+        KILL_NAME="${_cands[0]}"
+      elif (( ${#_cands[@]} > 1 )); then
+        SEL=$(helper_box "e: close" "Which one?" "${_cands[@]}")
+        [[ "$SEL" == "0" ]] && exit 0
+        KILL_NAME="${_cands[$((SEL-1))]}"
+      else
+        echo -e "  ${CY}Nothing called ${CB}${KILL_NAME}${C0}${CY} is running.${C0}"
+        exit 0
+      fi
+    fi
+    $FORCE && CMD="pkill -9 -x $(_q "$KILL_NAME")" || CMD="pkill -x $(_q "$KILL_NAME")"
+    IS_DESTRUCTIVE=true; INTENT="kill"
+  fi
+fi
+
+# ── PACKAGES ──────────────────────────────────────────────────────────────────
+_pkg_list() {
+  local out="" w
+  for w in $1; do
+    w="${w%,}"; w="${w,,}"
+    case "$w" in and|the|a|an|package|packages|app|apps|program|programs|please|for|me|"&"|"") continue ;; esac
+    [[ "$w" =~ ^[a-z0-9@][a-z0-9._+@/-]*$ ]] || { echo "BAD:$w"; return 1; }
+    out+="${out:+ }$w"
+  done
+  echo "$out"
+}
+
+if [[ -z "$CMD" ]]; then
+  PKG=""
+  if [[ "$I" =~ ^reinstall[[:space:]]+(.+)$ ]]; then
+    PKG=$(_pkg_list "${BASH_REMATCH[1]}") && CMD="$(_pkg remove "$PKG") && $(_pkg install "$PKG")"
+    IS_DESTRUCTIVE=true; INTENT="reinstall"
+  elif [[ "$I" =~ ^(uninstall|remove|purge|get[[:space:]]rid[[:space:]]of)[[:space:]]+(.+)$ ]]; then
+    PKG=$(_pkg_list "${BASH_REMATCH[2]}") && CMD=$(_pkg remove "$PKG")
+    IS_DESTRUCTIVE=true; INTENT="package-remove"
+  elif [[ "$I" =~ ^(search|look[[:space:]]up|find)[[:space:]]+(for[[:space:]]+)?(a[[:space:]]+)?(package|pkg)s?[[:space:]]+(for[[:space:]]+|called[[:space:]]+|named[[:space:]]+)?([a-z0-9._+-]+)$ ]]; then
+    PKG="${BASH_REMATCH[6]}"; CMD=$(_pkg search "$PKG"); INTENT="package-search"
+  elif [[ "$I" =~ ^(install|add[[:space:]]+package|add[[:space:]]+packages)[[:space:]]+(.+)$ ]]; then
+    PKG=$(_pkg_list "${BASH_REMATCH[2]}") && CMD=$(_pkg install "$PKG")
+    IS_DESTRUCTIVE=true; INTENT="package-install"
+  elif [[ "$I" =~ ^(update|upgrade|install[[:space:]]updates|get[[:space:]]updates|check[[:space:]]for[[:space:]]updates)([[:space:]]+(my|the))?([[:space:]]+(system|computer|pc|packages|everything|all|apps|software|linux))?([[:space:]]+(and|then)[[:space:]]+(restart|reboot))?$ ]]; then
+    CMD=$(_pkg update); IS_DESTRUCTIVE=true; INTENT="package-update"
+    [[ "$I" =~ (restart|reboot)$ ]] && { CMD="${CMD} && sudo reboot"; INTENT="package-update-reboot"; }
+  fi
+  if [[ "$PKG" == BAD:* ]]; then
+    echo -e "  ${CR}e:${C0} \"${PKG#BAD:}\" doesn't look like a package name."
+    echo -e "  ${CD}Try: e search package <name>${C0}"
+    exit 1
+  fi
+fi
+
+# ── OPEN APPS, FILES AND LINKS ────────────────────────────────────────────────
+if [[ -z "$CMD" ]]; then
+  _app_query=""
+  if [[ "$INPUT" =~ ^(open|launch|run|start|boot[[:space:]]up|fire[[:space:]]up|load)[[:space:]]+(.+)$ ]]; then
+    _app_query="${BASH_REMATCH[2]}"
+  elif [[ "$I" =~ ^(launch|open)$ ]]; then
+    _app_query=$(ask_input "Which app?")
+    [[ -z "$_app_query" ]] && exit 0
+  fi
+  if [[ -n "$_app_query" ]]; then
+    _target=$(_path "$_app_query")
+    if [[ "$_app_query" =~ ^(https?://|www\.) ]]; then
+      CMD="${E_OPEN_CMD:-xdg-open} $(_q "$_app_query") >/dev/null 2>&1 &"; INTENT="open-url"; TARGET="$_app_query"
+    elif [[ -e "$_target" ]]; then
+      CMD="${E_OPEN_CMD:-xdg-open} $(_q "$_target") >/dev/null 2>&1 &"; INTENT="open-file"; TARGET="$_target"
+    else
+      _q_clean="${_app_query,,}"
+      _q_clean="${_q_clean#the }"; _q_clean="${_q_clean#my }"; _q_clean="${_q_clean%% app}"
+      _resolved=""
+      if declare -f _apps_launch &>/dev/null; then
+        _resolved=$(_apps_launch "$_q_clean") || _resolved=""
+      fi
+      if [[ -n "$_resolved" ]]; then
+        TARGET="${_resolved%%$'\t'*}"
+        CMD="nohup ${_resolved#*$'\t'} >/dev/null 2>&1 &"; INTENT="launch-app"
+      elif command -v "${_app_query%% *}" &>/dev/null; then
+        TARGET="$_app_query"
+        CMD="$_app_query"; INTENT="launch-cmd"; IS_DESTRUCTIVE=true
+      else
+        echo -e "  ${CY}No app, file or command called ${CB}${_app_query}${C0}${CY}.${C0}"
+        echo -e "  ${CD}Install it with: e install ${_q_clean%% *}${C0}"
+        exit 1
+      fi
+    fi
+  fi
+fi
+
+# ── CODE GENERATION ───────────────────────────────────────────────────────────
+if [[ -z "$CMD" ]] && declare -f _codegen_detect &>/dev/null && _codegen_detect "$I"; then
+  INTENT="codegen"
+  _codegen_run "$INPUT"
+  exit 0
+fi
+
+# ── EXTERNAL HOOK ─────────────────────────────────────────────────────────────
+if [[ -z "$CMD" ]] && [[ -n "$E_HOOK" && -x "$E_HOOK" ]]; then
+  HOOK_OUT=$("$E_HOOK" "$INPUT" 2>/dev/null) && CMD="$HOOK_OUT"
+fi
+
+# ─────────────────────────────────────────────────────────────────────────────
+# FALLBACK: ask for missing details, or suggest close matches
+# ─────────────────────────────────────────────────────────────────────────────
+if [[ -z "$CMD" ]]; then
+
+  if [[ "$I" =~ ^(install|uninstall|remove|reinstall|purge)$ ]]; then
+    ACTION="${BASH_REMATCH[1]}"
+    PKG=$(ask_input "What do you want to ${ACTION}?")
+    [[ -z "$PKG" ]] && exit 0
+    exec bash "$SELF" "${ACTION}" "${PKG}"
+  fi
+
+  if [[ "$I" =~ ^(find|search|locate)[[:space:]]*(files?|me)?$ ]]; then
+    SEL=$(helper_box "e: find" "What do you want to find?" \
+      "Images     (jpg, png, gif...)" \
+      "Videos     (mp4, mkv, avi...)" \
+      "Audio      (mp3, flac, wav...)" \
+      "Documents  (pdf, docx, txt...)" \
+      "Archives   (zip, tar, gz...)" \
+      "Temp and junk files" \
+      "By name..." \
+      "By size...")
+    case "$SEL" in
+      1) exec bash "$SELF" find images ;;
+      2) exec bash "$SELF" find videos ;;
+      3) exec bash "$SELF" find audio ;;
+      4) exec bash "$SELF" find documents ;;
+      5) exec bash "$SELF" find archives ;;
+      6) exec bash "$SELF" find temp files ;;
+      7) N=$(ask_input "Name or pattern (e.g. invoice or *.conf):"); [[ -n "$N" ]] && exec bash "$SELF" find files named "${N}"; exit 0 ;;
+      8) S=$(ask_input "Size (e.g. bigger than 100mb):"); [[ -n "$S" ]] && exec bash "$SELF" find files "${S}"; exit 0 ;;
+      *) exit 0 ;;
+    esac
+  fi
+
+  if [[ "$I" =~ ^(kill|close|quit|stop|end)([[:space:]]+(a[[:space:]]+)?(process|app|program))?$ ]]; then
+    mapfile -t PROCS < <(ps -eo comm= --sort=-%cpu 2>/dev/null | awk '!seen[$0]++' | grep -v -x -E 'ps|awk|bash|sh|e' | head -12) || true
+    if (( ${#PROCS[@]} > 0 )); then
+      SEL=$(helper_box "e: close" "Which program? (busiest first)" "${PROCS[@]}")
+      [[ "$SEL" == "0" ]] && exit 0
+      exec bash "$SELF" close "${PROCS[$((SEL-1))]}"
+    fi
+    PNAME=$(ask_input "Which program?")
+    [[ -z "$PNAME" ]] && exit 0
+    exec bash "$SELF" close "${PNAME}"
+  fi
+
+  if [[ "$I" =~ ^(start|stop|restart|reload|enable|disable|status)([[:space:]]+(a[[:space:]]+)?service)?$ ]]; then
+    SVC_ACTION="${BASH_REMATCH[1]}"
+    mapfile -t SVCS < <(systemctl list-units --type=service --state=running --no-legend 2>/dev/null | awk '{print $1}' | sed 's/\.service$//' | head -15) || true
+    if (( ${#SVCS[@]} > 0 )); then
+      SEL=$(helper_box "e: services" "Which service to ${SVC_ACTION}?" "${SVCS[@]}")
+      [[ "$SEL" == "0" ]] && exit 0
+      SVC_NAME="${SVCS[$((SEL-1))]}"
+    else
+      SVC_NAME=$(ask_input "Which service to ${SVC_ACTION}?")
+      [[ -z "$SVC_NAME" ]] && exit 0
+    fi
+    exec bash "$SELF" "${SVC_ACTION}" "${SVC_NAME}"
+  fi
+
+  if [[ "$I" =~ ^(clean|cleanup|clean[[:space:]]up|clear[[:space:]]up|free[[:space:]]up[[:space:]](space|disk|disk[[:space:]]space))$ ]]; then
+    SEL=$(helper_box "e: clean up" "What do you want to clean?" \
+      "Temp files in /tmp" \
+      "Package cache (downloaded installers)" \
+      "Trash" \
+      "Show the biggest folders in my home")
+    case "$SEL" in
+      1) exec bash "$SELF" delete temp files in /tmp ;;
+      2) CMD="$(_pkg_clean)"; INTENT="clean-cache"; IS_DESTRUCTIVE=true ;;
+      3) CMD="gio trash --empty 2>/dev/null || rm -rf ~/.local/share/Trash/files/* ~/.local/share/Trash/info/*"; INTENT="empty-trash"; IS_DESTRUCTIVE=true ;;
+      4) exec bash "$SELF" breakdown of space in home ;;
+      *) exit 0 ;;
+    esac
+  fi
+fi
+
+if [[ -z "$CMD" ]]; then
+  FLABELS=(
+    "show disk space"        "show memory use"         "show busiest programs"
+    "show network addresses" "about this computer"     "check temperature"
+    "show recent system logs" "list running services"  "list disks"
+    "find files"             "install something"       "install updates"
+    "restart the computer"   "shut down the computer"  "check the internet"
+    "show battery"
+  )
+  FKEYWORDS=(
+    "disk space storage full drive df"
+    "memory ram mem"
+    "process processes slow busy cpu programs"
+    "network ip address addresses interface"
+    "system os distro linux version kernel specs computer hardware"
+    "temperature temp hot thermal heat fan"
+    "log logs journal syslog error errors"
+    "service services daemon daemons systemctl"
+    "disks drives partitions lsblk usb mounted"
+    "find search locate where lost"
+    "install package packages download"
+    "update updates upgrade upgrades"
+    "restart reboot"
+    "shutdown poweroff halt"
+    "internet online offline wifi connection connected"
+    "battery charge charging"
+  )
+  FCMDS=(
+    "$DISK_CMD"
+    "free -h"
+    "ps aux --sort=-%cpu | head -15"
+    "ip -brief addr show"
+    "$ABOUT_CMD"
+    "cat /sys/class/thermal/thermal_zone*/temp 2>/dev/null | awk '{printf \"%.1f°C\\n\",\$1/1000}'"
+    "journalctl -n 50 --no-pager 2>/dev/null || tail -50 /var/log/syslog 2>/dev/null"
+    "systemctl list-units --type=service --state=running 2>/dev/null || service --status-all 2>/dev/null"
+    "lsblk -o NAME,SIZE,TYPE,MOUNTPOINT,FSTYPE 2>/dev/null || df -h"
+    "__interactive_find"
+    "__interactive_install"
+    "$(_pkg update)"
+    "sudo reboot"
+    "sudo poweroff"
+    "$ONLINE_CMD"
+    "$BATTERY_CMD"
+  )
+  FRISKY=" 11 12 13 "
+
+  declare -a MATCH_LABELS=() MATCH_CMDS=() MATCH_IDX=()
+  for idx in "${!FLABELS[@]}"; do
+    for kw in ${FKEYWORDS[$idx]}; do
+      if [[ " $I " == *" $kw "* ]]; then
+        MATCH_LABELS+=("${FLABELS[$idx]}"); MATCH_CMDS+=("${FCMDS[$idx]}"); MATCH_IDX+=("$idx")
+        break
+      fi
+    done
+  done
+
+  _pick=""
+  if (( ${#MATCH_LABELS[@]} == 1 )); then
+    if $DRY_RUN; then
+      echo -e "  ${CL}Did you mean:${C0} ${CB}${MATCH_LABELS[0]}${C0}?"
+      exit 0
+    else
+      echo -e "\n  ${CL}Did you mean:${C0} ${CB}${MATCH_LABELS[0]}${C0}?"
+      printf "  [y/N] "
+      _tty_read REPLY "n"
+      [[ "${REPLY,,}" == y* ]] || exit 0
+      _pick=0
+    fi
+  elif (( ${#MATCH_LABELS[@]} > 1 )); then
+    SEL=$(helper_box "e: did you mean?" "Closest matches for \"${INPUT}\"" "${MATCH_LABELS[@]}")
+    [[ "$SEL" == "0" ]] && exit 0
+    _pick=$(( SEL - 1 ))
+  fi
+  if [[ -n "$_pick" ]]; then
+    CMD="${MATCH_CMDS[$_pick]}"; INTENT="suggested"
+    [[ "$FRISKY" == *" ${MATCH_IDX[$_pick]} "* ]] && IS_DESTRUCTIVE=true
+    [[ "$CMD" == "__interactive_find" ]] && exec bash "$SELF" find
+    [[ "$CMD" == "__interactive_install" ]] && exec bash "$SELF" install
+  fi
+
+  if [[ -z "$CMD" ]]; then
+    echo -e "  ${CR}e:${C0} not sure what you mean by ${CB}\"${INPUT}\"${C0}"
+    if command -v "${INPUT%% *}" &>/dev/null; then
+      echo -e "  ${CD}${INPUT%% *} is a command. Run it directly: ${INPUT}${C0}"
+    else
+      echo -e "  ${CD}Run ${C0}e help${CD} for examples.${C0}"
+    fi
+    exit 1
+  fi
+fi
+
+# ─────────────────────────────────────────────────────────────────────────────
+# EXPLAIN, PREVIEW, CONFIRM, RUN
+# ─────────────────────────────────────────────────────────────────────────────
+_human_path() {
+  local p="$1"
+  [[ "$p" == "." ]] && { echo "this folder"; return; }
+  [[ "$p" == "$HOME" ]] && { echo "your home folder"; return; }
+  echo "${p/#$HOME/\~}"
+}
+
+_and() {
+  local -a w; read -ra w <<< "$1"
+  local n=${#w[@]}
+  if (( n <= 1 )); then echo "$1"
+  elif (( n == 2 )); then echo "${w[0]} and ${w[1]}"
+  else local IFS=","; echo "${w[*]:0:n-1}" | sed 's/,/, /g; s/$/ and '"${w[n-1]}"'/'
+  fi
+}
+
+_explain() {
+  local trash_word="Permanently deletes"
+  [[ "$CMD" == gio\ trash* || "$CMD" == trash-put* ]] && trash_word="Moves to the trash (you can restore it):"
+  case "$INTENT" in
+    about)            echo "Shows a summary of this computer." ;;
+    battery)          echo "Shows how charged the battery is." ;;
+    online)           echo "Checks whether you can reach the internet." ;;
+    wifi)             echo "Lists Wi-Fi networks in range." ;;
+    public-ip)        echo "Asks ifconfig.me which IP address the internet sees you as." ;;
+    check-installed)  echo "Checks whether ${PKG} is on this computer." ;;
+    extract)          echo "Unpacks $(_human_path "$ARCHIVE") into this folder." ;;
+    find)             echo "Searches $(_human_path "$LOC") for matching files (hidden files skipped)." ;;
+    delete-bulk)      echo "Permanently deletes every file listed above." ;;
+    delete)           echo "${trash_word} $(_human_path "$TARGET")" ;;
+    move)             echo "Moves $(_human_path "$SRC") to $(_human_path "$DST"). Asks before overwriting." ;;
+    copy)             echo "Copies $(_human_path "$SRC") to $(_human_path "$DST"). Asks before overwriting." ;;
+    mkdir)            echo "Creates a new folder." ;;
+    git)              echo "Runs git in this folder." ;;
+    kal)              echo "Changes Kal OS desktop settings." ;;
+    power-cancel)     echo "Cancels a scheduled shutdown or restart." ;;
+    power-later)
+      if [[ "$CMD" == *" -r "* ]]; then echo "Restarts the computer in ${MINS} minutes. Undo with: e cancel shutdown"
+      else echo "Turns the computer off in ${MINS} minutes. Undo with: e cancel shutdown"; fi ;;
+    power-reboot)     echo "Restarts the computer now. Save your work first." ;;
+    power-off)        echo "Turns the computer off now. Save your work first." ;;
+    power-sleep)      echo "Puts the computer to sleep." ;;
+    lock)             echo "Locks the screen." ;;
+    service)
+      case "$SVC_ACTION" in
+        status)  echo "Shows whether the ${SVC_NAME} service is running." ;;
+        enable)  echo "Makes ${SVC_NAME} start automatically at boot." ;;
+        disable) echo "Stops ${SVC_NAME} from starting at boot." ;;
+        *)       echo "${SVC_ACTION^}s the ${SVC_NAME} background service." ;;
+      esac ;;
+    service-sound)    echo "Restarts the sound system. Fixes most 'no sound' problems." ;;
+    restart-app)      echo "Closes ${SVC_NAME} and opens it again." ;;
+    kill)
+      if [[ "$CMD" == *" -9 "* ]]; then echo "Force-closes every ${KILL_NAME} window. Unsaved work is lost."
+      else echo "Closes every running ${KILL_NAME}, the same as clicking its X."; fi ;;
+    reinstall)        echo "Uninstalls $(_and "$PKG"), then installs it fresh." ;;
+    package-remove)   echo "Uninstalls $(_and "$PKG"). Your own files are not touched." ;;
+    package-search)   echo "Searches the software list for ${PKG}." ;;
+    package-install)  echo "Downloads and installs $(_and "$PKG")." ;;
+    package-update)   echo "Downloads and installs all available updates." ;;
+    package-update-reboot) echo "Installs all updates, then restarts the computer." ;;
+    clean-cache)      echo "Deletes downloaded installer files. Installed apps are not affected." ;;
+    empty-trash)      echo "Empties the trash for good." ;;
+    open-url)         echo "Opens the link in your browser." ;;
+    open-file)        echo "Opens $(_human_path "$TARGET") with its default app." ;;
+    launch-app)       echo "Opens ${TARGET}." ;;
+    launch-cmd)       echo "Runs this command exactly as typed." ;;
+    process)
+      if [[ "$CMD" == *%mem* ]]; then echo "Lists the programs using the most memory."
+      else echo "Lists the programs using the most CPU."; fi ;;
+    disk)
+      case "$CMD" in
+        du\ -sh*/\**) echo "Shows which folders take the most space." ;;
+        du*)          echo "Adds up how much space it uses." ;;
+        lsblk*)       echo "Lists your disks and partitions." ;;
+        *)            echo "Shows how full each disk is." ;;
+      esac ;;
+    network)
+      case "$CMD" in
+        ss*) echo "Lists programs waiting for network connections." ;;
+        *)   echo "Shows this computer's network addresses." ;;
+      esac ;;
+    system)
+      case "$CMD" in
+        free*)       echo "Shows how much memory is in use." ;;
+        lscpu*)      echo "Shows processor details." ;;
+        uptime*)     echo "Shows how long the computer has been on." ;;
+        *os-release*) echo "Shows which Linux this is." ;;
+        *thermal*)   echo "Shows temperature sensor readings." ;;
+        journalctl*) echo "Shows the latest system log messages." ;;
+        who*)        echo "Shows who is logged in." ;;
+      esac ;;
+    service-list)     echo "Lists running background services." ;;
+    history)          echo "Shows what you ran with e before." ;;
+  esac
+}
+
+$DRY_RUN || mkdir -p "$(dirname "$HISTORY_FILE")"
+
+if [[ $EUID -eq 0 ]]; then
+  CMD="${CMD//sudo /}"
+elif ! command -v sudo &>/dev/null && command -v doas &>/dev/null; then
+  CMD="${CMD//sudo /doas }"
+fi
+
+if [[ "$CMD" == find\ * ]] && ! command -v find &>/dev/null; then
+  echo -e "  ${CR}e:${C0} searching for files needs find. Get it with: e install findutils"
+  exit 1
+fi
+
+if [[ "$INTENT" == "delete-bulk" ]]; then
+  set +f
+  mapfile -t _victims < <(eval "${DEL_FIND} -print 2>/dev/null" | head -1000)
+  set -f
+  if (( ${#_victims[@]} == 0 )); then
+    echo -e "  ${CG}Nothing matches.${C0} Nothing to delete."
+    exit 0
+  fi
+  echo -e "  ${CB}${#_victims[@]}${C0} file(s) match:"
+  for f in "${_victims[@]:0:8}"; do echo -e "    ${CD}${f}${C0}"; done
+  (( ${#_victims[@]} > 8 )) && echo -e "    ${CD}... and $(( ${#_victims[@]} - 8 )) more${C0}"
+fi
+
+_why=$(_explain)
+case "$INTENT" in
+  about)   _show="uname, free, df and /etc/os-release" ;;
+  battery) _show="cat /sys/class/power_supply/BAT*/capacity" ;;
+  online)  _show="ping 1.1.1.1, then a DNS lookup" ;;
+  *)       _show="$CMD" ;;
+esac
+echo -e "   ${CG}→${C0} ${CB}${_show}${C0}"
+[[ -n "$_why" ]] && echo -e "     ${CD}${_why}${C0}"
+
+$DRY_RUN && exit 0
+
+if $IS_DESTRUCTIVE; then
+  printf "   ${CY}Run it?${C0} [y/N] "
+  _tty_read REPLY "n"
+  [[ "${REPLY,,}" == y* ]] || { echo "   Cancelled. Nothing was changed."; exit 0; }
+fi
+
+echo "$(date -Iseconds) | ${INTENT:-?} | $INPUT | $CMD" >> "$HISTORY_FILE"
+set +f
+set +e
+eval "$CMD"
+rc=$?
+set -e
+if (( rc != 0 && rc != 130 )); then
+  echo -e "\n  ${CR}That didn't work${C0} ${CD}(exit code ${rc})${C0}"
+  case "$INTENT" in
+    package-install|reinstall) echo -e "  ${CD}Check the name is right: e search package ${PKG%% *}${C0}" ;;
+    package-*)                 echo -e "  ${CD}Is your internet working? Try: e am i online${C0}" ;;
+    service)                   echo -e "  ${CD}See why with: e status ${SVC_NAME}${C0}" ;;
+  esac
+  (( rc == 127 )) && echo -e "  ${CD}A program it needs isn't installed. Try: e install ${CMD%% *}${C0}"
+  exit "$rc"
+fi

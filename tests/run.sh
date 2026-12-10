@@ -1,0 +1,172 @@
+#!/usr/bin/env bash
+# Checks what command e picks for a request, without running anything.
+# Usage: tests/run.sh
+set -u
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+E="$ROOT/e"
+pass=0 fail=0
+
+SANDBOX=$(mktemp -d)
+trap 'rm -rf "$SANDBOX"; kill "$SLEEPER" 2>/dev/null' EXIT
+export HOME="$SANDBOX/home" XDG_CACHE_HOME="$SANDBOX/cache" XDG_DATA_HOME="$SANDBOX/data"
+export E_PKG_MGR=apt E_SVC_MGR=systemd E_OPEN_CMD=xdg-open
+export E_KNOWN_SERVICES="nginx bluetooth NetworkManager cups sshd"
+mkdir -p "$HOME"/{Downloads,Documents,Pictures}
+touch "$HOME/Downloads/Report.PDF" "$HOME/Documents/notes.txt" "$HOME/Downloads/backup.tar.gz"
+touch -d "40 days ago" "$HOME/Downloads/old.log"
+cd "$HOME" || exit 1
+
+sleep 300 &
+SLEEPER=$!
+
+picked() {
+  bash "$E" -n "$@" </dev/null 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -m1 '→' | sed 's/^ *→ //; s/sudo //g'
+}
+
+said() {
+  bash "$E" -n "$@" </dev/null 2>&1 | sed 's/\x1b\[[0-9;]*m//g'
+}
+
+expect() {
+  local want="$1"; shift
+  local got; got=$(picked "$@")
+  if [[ "$got" == *"$want"* ]]; then
+    pass=$((pass+1))
+  else
+    fail=$((fail+1))
+    printf 'FAIL  e %s\n      want: *%s*\n      got:  %s\n' "$*" "$want" "$got"
+  fi
+}
+
+expect_not() {
+  local bad="$1"; shift
+  local got; got=$(said "$@")
+  if [[ "$got" == *"$bad"* ]]; then
+    fail=$((fail+1))
+    printf 'FAIL  e %s\n      must not contain: %s\n      got: %s\n' "$*" "$bad" "$got"
+  else
+    pass=$((pass+1))
+  fi
+}
+
+expect_says() {
+  local want="$1"; shift
+  local got; got=$(said "$@")
+  if [[ "$got" == *"$want"* ]]; then
+    pass=$((pass+1))
+  else
+    fail=$((fail+1))
+    printf 'FAIL  e %s\n      want message: *%s*\n      got: %s\n' "$*" "$want" "$got"
+  fi
+}
+
+# system info
+expect "free -h"                   mem
+expect "--sort=-%mem"              "what's eating my ram"
+expect "--sort=-%mem"              "what’s eating my memory?"
+expect "--sort=-%cpu"              "why is my computer so slow"
+expect "df -h -x tmpfs"            "how much space do i have"
+expect "df -h -x tmpfs"            disk
+expect "du -sh"                    "what's using space in downloads"
+expect "uname, free, df"           about this computer
+expect "power_supply/BAT"          battery
+expect "ping 1.1.1.1"              am i online
+expect "ip addr show"              "what's my ip"
+expect "ifconfig.me"               "what's my public ip"
+expect "os-release"                "which linux is this"
+expect "thermal"                   "is my cpu too hot"
+expect "nmcli device wifi list"    "show wifi networks"
+expect "command -v git"            is git installed
+
+# finding files
+if command -v find >/dev/null; then
+expect "find . -type f"            "find pdf files"
+expect "\"*.pdf\""                 "find pdfs"
+expect "$HOME/Downloads"           "find pdf files bigger than 5mb in downloads"
+expect "-size +5M"                 "find pdf files bigger than 5mb in downloads"
+expect "-mtime -7"                 "find photos from this week"
+expect_not "find this"             "find photos from this week"
+expect "-iname \\*invoice\\*"      "find files named invoice"
+expect "-iname \\*vlc\\*"          "search for vlc"
+expect "-iname \"*.conf\""         "find *.conf files"
+expect "sort -rh"                  "find the biggest videos in downloads"
+else
+expect_says "needs find"            "find pdf files"
+fi
+
+# deleting
+expect "$HOME/Documents/notes.txt" "delete notes.txt in documents"
+expect "Documents/notes.txt"       "delete ~/Documents/notes.txt"
+if command -v find >/dev/null; then
+expect "-mtime +30"                "delete log files older than 30 days in downloads"
+expect_says "Nothing matches"      "delete log files older than 90 days in downloads"
+fi
+expect_not "-delete"               "delete notes.txt in documents"
+expect_says "refusing"             "delete /"
+expect_says "refusing"             "delete ~"
+expect_says "not bulk-deleting"    "delete log files older than 1 day in /"
+expect_says "no file or folder"    "delete missing-file.txt"
+expect "apt-get remove vlc"        "remove vlc"
+
+# move, copy, folders, archives
+expect "mv -iv $HOME/Downloads/Report.PDF $HOME/Documents" "move downloads/Report.PDF to documents"
+expect "cp -riv"                   "copy Documents/notes.txt to Downloads"
+expect_says "no file or folder"    "move nope.txt to documents"
+expect "mkdir -pv"                 "make a folder called projects"
+expect "tar -xvf"                  "extract Downloads/backup.tar.gz"
+
+# packages
+expect "apt-get install -y vlc"        install vlc
+expect "apt-get install -y vlc gimp"   "install vlc and gimp"
+expect "apt-get update && "            update everything
+expect "apt-get update && "            "update my system"
+expect "&& reboot"                     "update and restart"
+expect "apt-cache search vlc"          "search package vlc"
+expect "apt-get remove vlc && "        reinstall vlc
+expect_says "doesn't look like"        "install vs;code"
+expect_not "apt-get"                   "my laptop needs an update soon"
+
+# services
+expect "systemctl restart nginx"       restart nginx
+expect "systemctl restart bluetooth"   "restart bluetooth"
+expect "systemctl restart NetworkManager" "restart wifi"
+expect "systemctl status nginx"        "nginx status"
+expect "systemctl enable cups"         "enable printer"
+expect "pipewire"                      "restart sound"
+expect_says "no service or running"    "restart nosuchthing"
+expect_not "reboot"                    "restart nosuchthing"
+
+# closing programs
+if command -v pkill >/dev/null; then
+expect "pkill -x sleep"                close sleep
+expect "pkill -x sleep"                "stop sleep"
+expect "pkill -9 -x sleep"             "force quit sleep"
+expect_says "Nothing called"           close notrunning123
+else
+expect_says "needs pkill"              close sleep
+fi
+expect_not "pkill"                     "send an email"
+expect_not "pkill"                     "append to file"
+
+# power
+expect "reboot"                        restart
+expect "reboot"                        "restart the computer"
+expect "poweroff"                      "shut down"
+expect "shutdown +10"                  "shut down in 10 minutes"
+expect "shutdown -r +120"              "restart in 2 hours"
+expect "shutdown -c"                   "cancel shutdown"
+expect_not "reboot"                    "restart nginx"
+
+# opening things
+expect "xdg-open $HOME/Downloads/Report.PDF" "open downloads/Report.PDF"
+expect "xdg-open https://example.com"  "open https://example.com"
+expect_says "No app, file or command"  "open zzqx-nothing"
+
+# fallbacks never run anything dangerous on their own
+expect_says "not sure what you mean"   "purple elephant"
+expect_not "reboot"                    "machine learning stuff"
+
+echo
+echo "$pass passed, $fail failed"
+(( fail == 0 ))

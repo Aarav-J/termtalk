@@ -1,0 +1,200 @@
+#!/usr/bin/env bash
+# e-ultra/lib/distro.sh
+# Exports: E_PKG_MGR, E_SVC_MGR, E_OPEN_CMD
+# Functions: _pkg _pkg_clean _svc _xdg_app_dirs _distro_name
+
+_pkg_detect() {
+  if   command -v pacman       &>/dev/null; then E_PKG_MGR="pacman"
+  elif command -v apt-get      &>/dev/null; then E_PKG_MGR="apt"
+  elif command -v dnf          &>/dev/null; then E_PKG_MGR="dnf"
+  elif command -v zypper       &>/dev/null; then E_PKG_MGR="zypper"
+  elif command -v xbps-install &>/dev/null; then E_PKG_MGR="xbps"
+  elif command -v apk          &>/dev/null; then E_PKG_MGR="apk"
+  elif command -v nix-env      &>/dev/null; then E_PKG_MGR="nix-env"
+  elif command -v nix          &>/dev/null; then E_PKG_MGR="nix"
+  elif command -v pkg          &>/dev/null; then E_PKG_MGR="pkg"   # Termux/FreeBSD
+  elif command -v brew         &>/dev/null; then E_PKG_MGR="brew"
+  else                                           E_PKG_MGR="unknown"
+  fi
+  export E_PKG_MGR
+}
+[[ -z "${E_PKG_MGR:-}" ]] && _pkg_detect
+
+_pkg() {
+  local action="${1:-}" pkg="${2:-}"
+  case "${E_PKG_MGR}" in
+    pacman)
+      case "$action" in
+        install) echo "sudo pacman -S --needed ${pkg}" ;;
+        remove)  echo "sudo pacman -Rns ${pkg}" ;;
+        update)  echo "sudo pacman -Syu" ;;
+        search)  echo "pacman -Ss ${pkg}" ;;
+      esac ;;
+    apt)
+      case "$action" in
+        install) echo "sudo apt-get install -y ${pkg}" ;;
+        remove)  echo "sudo apt-get remove ${pkg}" ;;
+        update)  echo "sudo apt-get update && sudo apt-get upgrade -y" ;;
+        search)  echo "apt-cache search ${pkg}" ;;
+      esac ;;
+    dnf)
+      case "$action" in
+        install) echo "sudo dnf install -y ${pkg}" ;;
+        remove)  echo "sudo dnf remove -y ${pkg}" ;;
+        update)  echo "sudo dnf upgrade -y" ;;
+        search)  echo "dnf search ${pkg}" ;;
+      esac ;;
+    zypper)
+      case "$action" in
+        install) echo "sudo zypper install -y ${pkg}" ;;
+        remove)  echo "sudo zypper remove -y ${pkg}" ;;
+        update)  echo "sudo zypper update -y" ;;
+        search)  echo "zypper search ${pkg}" ;;
+      esac ;;
+    xbps)
+      case "$action" in
+        install) echo "sudo xbps-install -Sy ${pkg}" ;;
+        remove)  echo "sudo xbps-remove -R ${pkg}" ;;
+        update)  echo "sudo xbps-install -Su" ;;
+        search)  echo "xbps-query -Rs ${pkg}" ;;
+      esac ;;
+    apk)
+      case "$action" in
+        install) echo "sudo apk add ${pkg}" ;;
+        remove)  echo "sudo apk del ${pkg}" ;;
+        update)  echo "sudo apk update && sudo apk upgrade" ;;
+        search)  echo "apk search ${pkg}" ;;
+      esac ;;
+    nix-env)
+      case "$action" in
+        install) echo "nix-env -iA nixpkgs.${pkg}" ;;
+        remove)  echo "nix-env -e ${pkg}" ;;
+        update)  echo "nix-channel --update && nix-env -u" ;;
+        search)  echo "nix-env -qaP ${pkg}" ;;
+      esac ;;
+    nix)
+      case "$action" in
+        install) echo "nix profile install nixpkgs#${pkg}" ;;
+        remove)  echo "nix profile remove ${pkg}" ;;
+        update)  echo "nix flake update" ;;
+        search)  echo "nix search nixpkgs ${pkg}" ;;
+      esac ;;
+    pkg)
+      case "$action" in
+        install) echo "pkg install ${pkg}" ;;
+        remove)  echo "pkg uninstall ${pkg}" ;;
+        update)  echo "pkg upgrade" ;;
+        search)  echo "pkg search ${pkg}" ;;
+      esac ;;
+    brew)
+      case "$action" in
+        install) echo "brew install ${pkg}" ;;
+        remove)  echo "brew uninstall ${pkg}" ;;
+        update)  echo "brew update && brew upgrade" ;;
+        search)  echo "brew search ${pkg}" ;;
+      esac ;;
+    *)
+      echo "echo 'No package manager detected. Install ${pkg} manually.'"
+      return 1 ;;
+  esac
+}
+
+_svc_detect() {
+  if   command -v systemctl &>/dev/null && systemctl --version &>/dev/null 2>&1; then
+    E_SVC_MGR="systemd"
+  elif command -v rc-service &>/dev/null; then E_SVC_MGR="openrc"
+  elif command -v sv         &>/dev/null; then E_SVC_MGR="runit"
+  elif command -v s6-rc      &>/dev/null; then E_SVC_MGR="s6"
+  elif command -v service    &>/dev/null; then E_SVC_MGR="sysv"
+  else                                         E_SVC_MGR="none"
+  fi
+  export E_SVC_MGR
+}
+[[ -z "${E_SVC_MGR:-}" ]] && _svc_detect
+
+_svc() {
+  local action="${1:-}" svc="${2:-}"
+  case "${E_SVC_MGR}" in
+    systemd) echo "sudo systemctl ${action} ${svc}" ;;
+    openrc)
+      case "$action" in
+        start|stop|restart|status) echo "sudo rc-service ${svc} ${action}" ;;
+        enable)  echo "sudo rc-update add ${svc} default" ;;
+        disable) echo "sudo rc-update del ${svc} default" ;;
+        reload)  echo "sudo rc-service ${svc} reload" ;;
+      esac ;;
+    runit)
+      case "$action" in
+        start|stop|restart|status) echo "sudo sv ${action} ${svc}" ;;
+        enable)  echo "sudo ln -s /etc/sv/${svc} /var/service/" ;;
+        disable) echo "sudo rm /var/service/${svc}" ;;
+        reload)  echo "sudo sv reload ${svc}" ;;
+      esac ;;
+    s6)
+      case "$action" in
+        start|stop|restart) echo "sudo s6-rc -u change ${svc}" ;;
+        status)             echo "sudo s6-rc -a list" ;;
+        *)                  echo "echo 's6: ${action} ${svc} — do it manually'" ;;
+      esac ;;
+    sysv|*) echo "sudo service ${svc} ${action}" ;;
+  esac
+}
+
+_open_detect() {
+  if   command -v xdg-open         &>/dev/null; then E_OPEN_CMD="xdg-open"
+  elif command -v gio               &>/dev/null; then E_OPEN_CMD="gio open"
+  elif command -v mimeo             &>/dev/null; then E_OPEN_CMD="mimeo"
+  elif command -v open              &>/dev/null; then E_OPEN_CMD="open"  # macOS
+  elif command -v firefox           &>/dev/null; then E_OPEN_CMD="firefox"
+  elif command -v chromium          &>/dev/null; then E_OPEN_CMD="chromium"
+  elif command -v chromium-browser  &>/dev/null; then E_OPEN_CMD="chromium-browser"
+  else                                                E_OPEN_CMD="echo"
+  fi
+  export E_OPEN_CMD
+}
+[[ -z "${E_OPEN_CMD:-}" ]] && _open_detect
+
+
+_xdg_app_dirs() {
+  local -a dirs=(
+    "/usr/share/applications"
+    "/usr/local/share/applications"
+    "${HOME}/.local/share/applications"
+    "/var/lib/flatpak/exports/share/applications"
+    "${HOME}/.local/share/flatpak/exports/share/applications"
+    "/var/lib/snapd/desktop/applications"
+    "/run/current-system/sw/share/applications"   # NixOS system profile
+    "${HOME}/.nix-profile/share/applications"     # NixOS user profile
+    "/opt/homebrew/share/applications"
+  )
+  for d in "${dirs[@]}"; do
+    [[ -d "$d" ]] && echo "$d"
+  done
+}
+
+_distro_name() {
+  if [[ -f /etc/os-release ]]; then
+    # shellcheck source=/dev/null
+    . /etc/os-release 2>/dev/null
+    echo "${PRETTY_NAME:-${NAME:-unknown}}"
+  elif [[ -f /etc/issue ]]; then
+    head -1 /etc/issue | tr -d '\\'
+  else
+    uname -s
+  fi
+}
+
+_pkg_clean() {
+  case "${E_PKG_MGR}" in
+    pacman)  echo "sudo pacman -Sc --noconfirm" ;;
+    apt)     echo "sudo apt-get clean && sudo apt-get autoremove -y" ;;
+    dnf)     echo "sudo dnf clean all && sudo dnf autoremove -y" ;;
+    zypper)  echo "sudo zypper clean --all" ;;
+    xbps)    echo "sudo xbps-remove -Oo" ;;
+    apk)     echo "sudo apk cache clean" ;;
+    nix|nix-env) echo "nix-collect-garbage -d" ;;
+    pkg)     echo "pkg clean" ;;
+    brew)    echo "brew cleanup" ;;
+    *)       echo "echo 'Not sure how to clean the package cache here.'" ;;
+  esac
+}
