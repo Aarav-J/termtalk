@@ -200,18 +200,58 @@ I="${INPUT,,}"
 I="${I//’/\'}"
 I="${I%%[?!.]}"
 
+_egg=""
 if [[ "$I" =~ ^((do|does)[[:space:]]+(people|anyone|anybody|everyone|everybody|nobody)[[:space:]]+(love|like)[[:space:]]+me|am[[:space:]]+i[[:space:]]+loved|(does|do)[[:space:]]+(anyone|people)[[:space:]]+care[[:space:]]+about[[:space:]]+me)$ ]]; then
-  _love=(
-    "yes."
-    "no."
-    "maybe."
-    "\"Love all, trust a few, do wrong to none.\" — Shakespeare"
-    "\"The best way to find out if you can trust somebody is to trust them.\" — Ernest Hemingway"
-    "\"We accept the love we think we deserve.\" — Stephen Chbosky"
-    "\"The greatest thing you'll ever learn is just to love and be loved in return.\" — eden ahbez"
-    "\"To love and be loved is to feel the sun from both sides.\" — David Viscott"
-    "\"The best and most beautiful things in the world cannot be seen or even touched. They must be felt with the heart.\" — Helen Keller"
-  )
+  _egg=en
+else
+  { _lc="${LC_ALL-}"; LC_ALL=C.UTF-8; } 2>/dev/null
+  _L="${INPUT,,}"
+  { if [[ -n "$_lc" ]]; then LC_ALL="$_lc"; else unset LC_ALL; fi; } 2>/dev/null
+  _L="${_L//’/\'}"
+  for _p in '?' '!' '.' '¿' '¡' '？' '！' '。' '؟' '।' '۔' '、'; do _L="${_L//"$_p"/}"; done
+  case "$_L" in
+    *"la gente me quiere"*|*"me quiere la gente"*|*"alguien me quiere"*|*"la gente me ama"*|*"me ama la gente"*|*"alguien me ama"*) _egg="es" ;;
+    *"les gens m'aiment"*|*"est-ce qu'on m'aime"*|*"quelqu'un m'aime"*|*"on m'aime"*) _egg="fr" ;;
+    *"as pessoas me amam"*|*"as pessoas gostam de mim"*|*"alguém me ama"*|*"alguém gosta de mim"*|*"me amam"*) _egg="pt" ;;
+    *"меня любят"*|*"любят ли меня"*|*"меня кто-нибудь любит"*|*"кто-нибудь меня любит"*) _egg="ru" ;;
+    *"爱我吗"*|*"愛我嗎"*|*"喜欢我吗"*|*"喜歡我嗎"*) _egg="zh" ;;
+    *"मुझसे प्यार करते"*|*"मुझसे प्यार करता"*|*"मुझे प्यार करते"*) _egg="hi" ;;
+    *"مجھ سے پیار کرتے"*|*"مجھ سے پیار کرتا"*|*"مجھ سے محبت کرتے"*|*"مجھ سے محبت کرتا"*) _egg="ur" ;;
+    *"يحبني"*|*"يحبونني"*) _egg="ar" ;;
+    *"আমাকে ভালোবাসে"*|*"আমাকে ভালবাসে"*) _egg="bn" ;;
+    *"mencintaiku"*|*"mencintai saya"*|*"sayang aku"*|*"sayang saya"*|*"menyukaiku"*) _egg="id" ;;
+    *"lieben mich"*|*"liebt mich"*|*"mögen mich"*|*"mag mich jemand"*) _egg="de" ;;
+    *"私のこと好き"*|*"私を愛して"*|*"愛されてる"*|*"愛されている"*) _egg="ja" ;;
+  esac
+fi
+if [[ -n "$_egg" ]]; then
+  case "$_egg" in
+    es) _love=("sí." "no." "quizás.") ;;
+    fr) _love=("oui." "non." "peut-être.") ;;
+    pt) _love=("sim." "não." "talvez.") ;;
+    ru) _love=("да." "нет." "может быть.") ;;
+    zh) _love=("是的。" "不是。" "也许。") ;;
+    hi) _love=("हाँ।" "नहीं।" "शायद।") ;;
+    ur) _love=("ہاں۔" "نہیں۔" "شاید۔") ;;
+    ar) _love=("نعم." "لا." "ربما.") ;;
+    bn) _love=("হ্যাঁ।" "না।" "হয়তো।") ;;
+    id) _love=("ya." "tidak." "mungkin.") ;;
+    de) _love=("ja." "nein." "vielleicht.") ;;
+    ja) _love=("はい。" "いいえ。" "たぶん。") ;;
+    *)
+    _love=(
+      "yes."
+      "no."
+      "maybe."
+      "\"Love all, trust a few, do wrong to none.\" — Shakespeare"
+      "\"The best way to find out if you can trust somebody is to trust them.\" — Ernest Hemingway"
+      "\"We accept the love we think we deserve.\" — Stephen Chbosky"
+      "\"The greatest thing you'll ever learn is just to love and be loved in return.\" — eden ahbez"
+      "\"To love and be loved is to feel the sun from both sides.\" — David Viscott"
+      "\"The best and most beautiful things in the world cannot be seen or even touched. They must be felt with the heart.\" — Helen Keller"
+    )
+      ;;
+  esac
   echo -e "  ${CL}e:${C0} ${_love[RANDOM % ${#_love[@]}]}"
   exit 0
 fi
