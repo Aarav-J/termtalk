@@ -279,7 +279,7 @@ resolve_location() {
 }
 
 extract_location() {
-  local -a w
+  local -a w=()
   read -ra w <<< "$1"
   local i cand next
   for (( i=0; i<${#w[@]}-1; i++ )); do

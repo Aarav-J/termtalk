@@ -13,7 +13,7 @@ cd e-ultra-
 sudo ./install.sh       # everyone, /usr/local/bin/e
 ```
 
-If `e` isn't found after a user install, add `~/.local/bin` to your `PATH` and open a new terminal.
+A user install adds `~/.local/bin` to your `PATH` in `~/.bashrc` and `~/.zshrc` if it isn't there already. Open a new terminal afterwards.
 
 ## Usage
 
@@ -117,7 +117,7 @@ This removes the `e` command and its files. It asks before deleting the cache in
 
 ## Compatibility
 
-`e` needs bash 4 or newer. It detects the package manager (apt, pacman, dnf, zypper, xbps, apk, nix or Termux `pkg`) and the init system (systemd, OpenRC, runit or SysV). The test suite passes on Ubuntu 24.04, Debian 12, Arch, Fedora 41 and openSUSE Tumbleweed. Alpine and Void should work but haven't been tested.
+`e` needs bash 4 or newer. It detects the package manager (apt, pacman, dnf, zypper, xbps, apk, nix or Termux `pkg`) and the init system (systemd, OpenRC, runit or SysV). The test suite passes on Ubuntu 24.04, Debian 12, Arch, Fedora 41, openSUSE Tumbleweed and Kali Rolling. Alpine and Void should work but haven't been tested.
 
 When you run it as root, it leaves out `sudo`. If `sudo` is missing and `doas` is installed, it uses `doas`. Menus use `dialog` or `whiptail` when available, and plain text otherwise.
 

@@ -35,6 +35,13 @@ if [ -d "$DEST" ]; then
   echo "  Removed: ${DEST}"
 fi
 
+for rc in "${HOME}/.bashrc" "${HOME}/.zshrc"; do
+  if [ -f "$rc" ] && grep -q "# added by e ultra" "$rc" 2>/dev/null; then
+    sed -i '/# added by e ultra$/d' "$rc"
+    echo "  Cleaned:  ${rc}"
+  fi
+done
+
 CACHE="${XDG_CACHE_HOME:-${HOME}/.cache}/e-ultra"
 if [ -d "$CACHE" ]; then
   printf "  Remove cache %s? [y/N] " "$CACHE"

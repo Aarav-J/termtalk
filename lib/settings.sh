@@ -92,7 +92,7 @@ settings_set() {
 
 settings_menu() {
   local sel k i
-  local -a labels
+  local -a labels=()
   while true; do
     labels=()
     for k in "${E_SETTING_KEYS[@]}"; do

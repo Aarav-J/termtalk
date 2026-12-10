@@ -58,7 +58,21 @@ echo "  Source:   ${DEST}/e"
 if [ "$PREFIX" = "${HOME}/.local" ]; then
   case ":${PATH}:" in
     *":${HOME}/.local/bin:"*) ;;
-    *) echo "  NOTE: Add ~/.local/bin to PATH:  export PATH=\"\$HOME/.local/bin:\$PATH\"" ;;
+    *)
+      added=""
+      for rc in "${HOME}/.bashrc" "${HOME}/.zshrc"; do
+        [ -f "$rc" ] || continue
+        grep -q "# added by e ultra" "$rc" 2>/dev/null && continue
+        printf '\nexport PATH="$HOME/.local/bin:$PATH"  # added by e ultra\n' >> "$rc"
+        added="${added} ${rc}"
+      done
+      if [ -n "$added" ]; then
+        echo "  PATH:     added ~/.local/bin to${added}"
+        echo "            open a new terminal before running e"
+      else
+        echo "  NOTE: Add ~/.local/bin to PATH:  export PATH=\"\$HOME/.local/bin:\$PATH\""
+      fi
+      ;;
   esac
 fi
 

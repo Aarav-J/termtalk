@@ -19,7 +19,7 @@ _apps_rebuild_cache() {
   mkdir -p "$(dirname "$E_APPS_CACHE")"
   : > "$tmp"
 
-  local -a dirs
+  local -a dirs=()
   if declare -f _xdg_app_dirs &>/dev/null; then
     mapfile -t dirs < <(_xdg_app_dirs)
   else
@@ -61,7 +61,7 @@ _apps_search() {
   [[ -f "$E_APPS_CACHE" ]] || return 1
 
   APPS_NAMES=(); APPS_EXECS=()
-  local -a names execs scores
+  local -a names=() execs=() scores=()
   local name exec meta
 
   while IFS=$'\t' read -r name exec meta; do
