@@ -83,6 +83,18 @@ _is_yes() {
 [[ -f "${_E_LIB_DIR}/lang/hints.sh" ]] && source "${_E_LIB_DIR}/lang/hints.sh"
 _HINT_es="${_HINT_es:- }"; _HINT_fr="${_HINT_fr:- }"; _HINT_pt="${_HINT_pt:- }"
 
+# no Urdu-only letter: count words each dictionary knows, Arabic wins a tie
+# unless the system speaks Urdu
+_ar_or_ur() {
+  local -a w=(); read -ra w <<< "$1"
+  local t a=0 u=0
+  for t in "${w[@]}"; do
+    [[ "${_WORDS_ar-}" == *" $t "* ]] && (( a += 1 ))
+    [[ "${_WORDS_ur-}" == *" $t "* ]] && (( u += 1 ))
+  done
+  if (( u > a )) || { (( u == a )) && [[ "$(_lang_from_env 2>/dev/null)" == ur ]]; }; then echo ur; else echo ar; fi
+}
+
 _detect_lang() {
   local LC_ALL=C.UTF-8
   local s="$1"
@@ -92,7 +104,7 @@ _detect_lang() {
     *[ঀ-৿]*)     echo bn; return ;;
     *[一-鿿]*)    echo zh; return ;;
     *[ٹڈڑںےہھکگیپچ]*) echo ur; return ;;
-    *[؀-ۿ]*)     echo ar; return ;;
+    *[؀-ۿ]*)     _ar_or_ur "$s"; return ;;
   esac
   local -a w=() lw="${s,,}"; read -ra w <<< "${lw//-/ }"
   # words only one language uses count 10, shared ones (es/pt "instala") 1.
