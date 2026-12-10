@@ -65,7 +65,7 @@ _images_scan() {
   fi
 
   if [[ ${#matched[@]} -eq 0 ]]; then
-    echo -e "  ${CY}No filename match for \"${filter}\" — showing all images${C0}" >&2
+    echo -e "  ${CY}$(_t 'No file name matches "%s", showing all images' "$filter")${C0}" >&2
     IMAGES_FILES=( "${all_files[@]}" )
   else
     IMAGES_FILES=( "${matched[@]}" )
@@ -79,7 +79,7 @@ _images_browse() {
 
   local total=${#IMAGES_FILES[@]}
   if (( total == 0 )); then
-    echo -e "  ${CY}No images found in:${C0} ${E_IMG_DIRS[*]}"
+    echo -e "  ${CY}$(_t 'No images found in:')${C0} ${E_IMG_DIRS[*]}"
     return 1
   fi
 
@@ -91,16 +91,16 @@ _images_browse() {
     local dir="${f%/*}"; dir="${dir/$HOME/\~}"
     local sz
     sz=$(du -sh "$f" 2>/dev/null | cut -f1) || sz="?"
-    display+=( "$(printf '%-36s  %s  (%s)' "$base" "$dir" "$sz")" )
+    display+=( "$(_pad "$base" 36)  $dir  ($sz)" )
   done
-  (( total > cap )) && display+=( "... ${total} total — type 'e images <keyword>' to narrow" )
+  (( total > cap )) && display+=( "$(_t "... %s in total. Narrow it with: e images <keyword>" "$total")" )
 
   local sel
-  sel=$(helper_box "e — Images  (${total} found)" \
-        "Select an image to open  [query: ${query}]" \
+  sel=$(helper_box "e: $(_t 'images (%s found)' "$total")" \
+        "$(_t 'Pick an image to open')  [${query}]" \
         "${display[@]}")
   [[ "$sel" == "0" || -z "$sel" ]] && return 0
-  (( sel > cap )) && { echo -e "  Narrow with: ${CL}e images <keyword>${C0}"; return 0; }
+  (( sel > cap )) && { echo -e "  $(_t 'Narrow it with: %s' "${CL}e images <keyword>${C0}")"; return 0; }
 
   local chosen="${IMAGES_FILES[$((sel-1))]}"
   echo -e "  ${CL}→${C0} ${CB}${chosen##*/}${C0}  ${CD}(${chosen%/*})${C0}"

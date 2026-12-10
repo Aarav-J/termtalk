@@ -94,7 +94,7 @@ _pkg() {
         search)  echo "brew search ${pkg}" ;;
       esac ;;
     *)
-      echo "echo 'No package manager detected. Install ${pkg} manually.'"
+      echo "echo $(printf '%q' "$(_t 'No package manager detected. Install %s manually.' "$pkg")")"
       return 1 ;;
   esac
 }

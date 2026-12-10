@@ -4,9 +4,10 @@
 
 E_CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/e-ultra/config"
 
-E_SETTING_KEYS=(confirm_install confirm_delete confirm_close confirm_services confirm_power confirm_files confirm_git simplify explain trash)
+E_SETTING_KEYS=(lang confirm_install confirm_delete confirm_close confirm_services confirm_power confirm_files confirm_git simplify explain trash)
 
 declare -A E_SET=(
+  [lang]=auto
   [confirm_install]=yes
   [confirm_delete]=yes
   [confirm_close]=yes
@@ -20,6 +21,7 @@ declare -A E_SET=(
 )
 
 declare -A E_SET_LABEL=(
+  [lang]="Language"
   [confirm_install]="Ask before install/remove"
   [confirm_delete]="Ask before deleting"
   [confirm_close]="Ask before closing apps"
@@ -43,6 +45,8 @@ settings_load() {
     [[ -n "${E_SET[$key]+x}" ]] || continue
     if [[ "$key" == "simplify" ]]; then
       [[ "$val" =~ ^[0-2]$ ]] && E_SET[$key]="$val"
+    elif [[ "$key" == "lang" ]]; then
+      [[ "$val" == auto || " ${E_LANGS[*]:-en} " == *" $val "* ]] && E_SET[$key]="$val"
     else
       [[ "$val" =~ ^(yes|no)$ ]] && E_SET[$key]="$val"
     fi
@@ -53,41 +57,59 @@ settings_save() {
   mkdir -p "$(dirname "$E_CONFIG")"
   {
     echo "# e ultra settings. Edit here or run: e ultra"
+    echo "# lang: auto, ${E_LANGS[*]:-en}"
     local k
     for k in "${E_SETTING_KEYS[@]}"; do echo "$k=${E_SET[$k]}"; done
   } > "$E_CONFIG"
 }
 
+_lang_name() {
+  local i
+  for i in "${!E_LANGS[@]}"; do [[ "${E_LANGS[$i]}" == "$1" ]] && { echo "${E_LANG_NAMES[$i]}"; return; }; done
+  echo "$1"
+}
+
 settings_value() {
   local k="$1"
-  if [[ "$k" == "simplify" ]]; then echo "${SIMPLIFY_NAMES[${E_SET[$k]}]}"
-  elif [[ "${E_SET[$k]}" == yes ]]; then echo "on"
-  else echo "off"
+  if [[ "$k" == "simplify" ]]; then _t "${SIMPLIFY_NAMES[${E_SET[$k]}]}"
+  elif [[ "$k" == "lang" ]]; then
+    if [[ "${E_SET[$k]}" == auto ]]; then _t 'auto'; else _lang_name "${E_SET[$k]}"; fi
+  elif [[ "${E_SET[$k]}" == yes ]]; then _t on
+  else _t off
   fi
 }
 
 settings_show() {
   local k
   for k in "${E_SETTING_KEYS[@]}"; do
-    printf "  %-30s %s\n" "${E_SET_LABEL[$k]}" "$(settings_value "$k")"
+    echo "  $(_pad "$(_t "${E_SET_LABEL[$k]}")" 30) $(settings_value "$k")"
   done
-  echo -e "\n  ${CD}Saved in ${E_CONFIG}${C0}"
+  echo -e "\n  ${CD}$(_t 'Saved in %s' "$E_CONFIG")${C0}"
 }
 
 settings_set() {
   local k="${1:-}" v="${2:-}"
-  case "${v,,}" in on|true|1) [[ "$k" != simplify ]] && v=yes ;; off|false) v=no ;; esac
+  [[ "$k" == language ]] && k=lang
+  [[ "$k" != lang ]] && case "${v,,}" in on|true|1) [[ "$k" != simplify ]] && v=yes ;; off|false) v=no ;; esac
   if [[ -z "${E_SET[$k]+x}" ]]; then
-    echo -e "  ${CR}e:${C0} unknown setting \"$k\". Settings: ${E_SETTING_KEYS[*]}"
+    echo -e "  ${CR}e:${C0} $(_t 'unknown setting "%s". Settings: %s' "$k" "${E_SETTING_KEYS[*]}")"
     return 1
   fi
-  if [[ "$k" == simplify && ! "$v" =~ ^[0-2]$ ]] || [[ "$k" != simplify && ! "$v" =~ ^(yes|no)$ ]]; then
-    [[ "$k" == simplify ]] && echo -e "  ${CR}e:${C0} simplify takes 0, 1 or 2" || echo -e "  ${CR}e:${C0} $k takes on or off"
+  if [[ "$k" == lang ]]; then
+    v="${v,,}"
+    if [[ "$v" != auto && " ${E_LANGS[*]:-en} " != *" $v "* ]]; then
+      echo -e "  ${CR}e:${C0} $(_t 'language takes auto or one of: %s' "${E_LANGS[*]:-en}")"
+      return 1
+    fi
+  elif [[ "$k" == simplify && ! "$v" =~ ^[0-2]$ ]] || [[ "$k" != simplify && ! "$v" =~ ^(yes|no)$ ]]; then
+    if [[ "$k" == simplify ]]; then echo -e "  ${CR}e:${C0} $(_t 'simplify takes 0, 1 or 2')"
+    else echo -e "  ${CR}e:${C0} $(_t '%s takes on or off' "$k")"; fi
     return 1
   fi
   E_SET[$k]="$v"
   settings_save
-  printf "  %-30s %s\n" "${E_SET_LABEL[$k]}" "$(settings_value "$k")"
+  [[ "$k" == lang ]] && { local u="$v"; [[ "$u" == auto ]] && u=$(_lang_from_env); _lang_load "$u" || true; }
+  echo "  $(_pad "$(_t "${E_SET_LABEL[$k]}")" 30) $(settings_value "$k")"
 }
 
 settings_menu() {
@@ -96,15 +118,21 @@ settings_menu() {
   while true; do
     labels=()
     for k in "${E_SETTING_KEYS[@]}"; do
-      labels+=("$(printf '%-30s%12s' "${E_SET_LABEL[$k]}" "[$(settings_value "$k")]")")
+      labels+=("$(_pad "$(_t "${E_SET_LABEL[$k]}")" 30) [$(settings_value "$k")]")
     done
-    labels+=("Reset to defaults" "Done")
-    sel=$(helper_box "e ultra settings" "Pick a setting to change it" "${labels[@]}")
+    labels+=("$(_t 'Reset to defaults')" "$(_t 'Done')")
+    sel=$(helper_box "e ultra: $(_t settings)" "$(_t 'Pick a setting to change it')" "${labels[@]}")
     (( sel > 0 )) || break
     i=$(( sel - 1 ))
     if (( i < ${#E_SETTING_KEYS[@]} )); then
       k="${E_SETTING_KEYS[$i]}"
-      if [[ "$k" == simplify ]]; then
+      if [[ "$k" == lang ]]; then
+        local -a opts=(auto "${E_LANGS[@]:-en}") o nx=0
+        for o in "${!opts[@]}"; do [[ "${opts[$o]}" == "${E_SET[lang]}" ]] && nx=$(( (o + 1) % ${#opts[@]} )); done
+        E_SET[lang]="${opts[$nx]}"
+        local u="${E_SET[lang]}"; [[ "$u" == auto ]] && u=$(_lang_from_env)
+        _lang_load "$u" || true
+      elif [[ "$k" == simplify ]]; then
         E_SET[$k]=$(( (E_SET[$k] + 1) % 3 ))
       elif [[ "${E_SET[$k]}" == yes ]]; then
         E_SET[$k]=no
@@ -114,21 +142,23 @@ settings_menu() {
       settings_save
     elif (( i == ${#E_SETTING_KEYS[@]} )); then
       rm -f "$E_CONFIG"
-      echo -e "  ${CG}Settings reset.${C0}"
+      echo -e "  ${CG}$(_t 'Settings reset.')${C0}"
       exec bash "$SELF" ultra
     else
       break
     fi
   done
-  echo -e "  ${CG}Saved.${C0} ${CD}Change them any time with: e ultra${C0}"
+  echo -e "  ${CG}$(_t 'Saved.')${C0} ${CD}$(_t 'Change them any time with: e ultra')${C0}"
 }
 
 settings_help() {
+  [[ -n "${TR[__settings_help__]-}" ]] && { echo "${TR[__settings_help__]}"; return; }
   cat <<HELP
 e ultra             open the settings menu
 e ultra show        list the current settings
 e ultra set K V     change one (example: e ultra set simplify 1)
 e ultra reset       go back to the defaults
+e ultra set lang es reply in Spanish (auto follows your system)
 
 Simplify levels:
   0 full      the command and its complete output
@@ -142,7 +172,7 @@ settings_main() {
     "")                settings_menu ;;
     show|list)         settings_show ;;
     set)               settings_set "${2:-}" "${3:-}" ;;
-    reset)             rm -f "$E_CONFIG"; echo -e "  ${CG}Settings reset to defaults.${C0}" ;;
+    reset)             rm -f "$E_CONFIG"; echo -e "  ${CG}$(_t 'Settings reset to defaults.')${C0}" ;;
     help|-h|--help)    settings_help ;;
     *)                 settings_help; return 1 ;;
   esac

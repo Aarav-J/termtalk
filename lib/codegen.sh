@@ -270,7 +270,7 @@ _codegen_run() {
     if [[ -n "${E_ULTRA_CODEGEN_CMD:-}" ]]; then
       ai_out=$("${E_ULTRA_CODEGEN_CMD}" "$desc" 2>/dev/null) || true
     elif command -v ollama &>/dev/null; then
-      echo -e "  ${CL}Asking Ollama...${C0}" >&2
+      echo -e "  ${CL}$(_t 'Asking Ollama...')${C0}" >&2
       ai_out=$(ollama run codellama \
         "Write complete working code for: ${desc}. Output only the code, no explanation." \
         2>/dev/null) || true
@@ -280,7 +280,7 @@ _codegen_run() {
       used_ai=true
       [[ "$lang" == "ai" ]] && lang="$ext"
     else
-      echo -e "  ${CY}AI unavailable — falling back to built-in template.${C0}" >&2
+      echo -e "  ${CY}$(_t 'AI unavailable, using the built-in template.')${C0}" >&2
       [[ "$lang" == "ai" ]] && lang="html"
     fi
   fi
@@ -295,19 +295,19 @@ _codegen_run() {
 
   local lines
   lines=$(wc -l < "$outfile" 2>/dev/null || echo "?")
-  echo -e "\n  ${CG}✓${C0}  ${CB}${outfile##*/}${C0}  ${CD}(${lines} lines)${C0}"
+  echo -e "\n  ${CG}✓${C0}  ${CB}${outfile##*/}${C0}  ${CD}($(_t '%s lines' "$lines"))${C0}"
   echo -e "  ${CD}${outfile}${C0}\n"
 
   local reply
   if $used_ai && [[ "$ext" != "html" ]]; then
-    echo -e "  ${CY}This code was written by an AI model. Read it before running it.${C0}"
-    printf "  Run it now? [y/N] "
+    echo -e "  ${CY}$(_t 'This code was written by an AI model. Read it before running it.')${C0}"
+    printf "  %s %s " "$(_t 'Run it now?')" "$(_t '[y/N]')"
     _tty_read reply "n"
   else
-    printf "  ${CY}Open it now?${C0} [Y/n] "
+    printf "  ${CY}%s${C0} %s " "$(_t 'Open it now?')" "$(_t '[Y/n]')"
     _tty_read reply "y"
   fi
-  [[ "${reply,,}" == n* || ( $used_ai && "$ext" != "html" && "${reply,,}" != y* ) ]] && { echo -e "  Saved to ${CL}${outfile}${C0}"; return 0; }
+  _is_yes "$reply" || { echo -e "  $(_t 'Saved to %s' "${CL}${outfile}${C0}")"; return 0; }
 
   case "$ext" in
     html) ${E_OPEN_CMD:-xdg-open} "$outfile" >/dev/null 2>&1 & ;;

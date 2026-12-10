@@ -104,15 +104,15 @@ _apps_launch() {
   fi
 
   local sel
-  sel=$(helper_box "e: open" "Which app?" "${APPS_NAMES[@]}")
+  sel=$(helper_box "e: $(_t open)" "$(_t 'Which app?')" "${APPS_NAMES[@]}")
   [[ "$sel" == "0" || -z "$sel" ]] && return 1
   printf '%s\t%s\n' "${APPS_NAMES[$((sel-1))]}" "${APPS_EXECS[$((sel-1))]}"
 }
 
 _apps_force_refresh() {
-  echo -e "  ${CL}Rebuilding app cache...${C0}"
+  echo -e "  ${CL}$(_t 'Rebuilding app cache...')${C0}"
   _apps_rebuild_cache
   local n
   n=$(wc -l < "$E_APPS_CACHE" 2>/dev/null || echo 0)
-  echo -e "  ${CG}Done.${C0}  ${n} apps indexed → ${E_APPS_CACHE}"
+  echo -e "  ${CG}$(_t 'Done.')${C0}  $(_t '%s apps indexed' "$n") → ${E_APPS_CACHE}"
 }
