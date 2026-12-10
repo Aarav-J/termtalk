@@ -269,6 +269,12 @@ touch "$XDG_DATA_HOME/Trash/files/old.txt" "$XDG_DATA_HOME/Trash/files/.hidden"
 echo y | bash "$E" empty trash >/dev/null 2>&1
 check '[[ -z "$(ls -A "$XDG_DATA_HOME/Trash/files")" ]]' "empty trash removes everything, hidden files too"
 
+# easter egg
+says "e:"                         "do people love me"
+says "e:"                         "does anyone love me?"
+says "e:"                         "am i loved"
+check '[[ $(for i in 1 2 3 4 5 6 7 8 9 10 11 12; do run do people love me; done | sort -u | wc -l) -gt 1 ]]' "love answers are random"
+
 echo
 echo "$pass passed, $fail failed"
 (( fail == 0 ))

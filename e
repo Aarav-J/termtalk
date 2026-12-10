@@ -199,6 +199,29 @@ INPUT="$*"
 I="${INPUT,,}"
 I="${I//’/\'}"
 I="${I%%[?!.]}"
+
+if [[ "$I" =~ ^((do|does)[[:space:]]+(people|anyone|anybody|everyone|everybody|nobody)[[:space:]]+(love|like)[[:space:]]+me|am[[:space:]]+i[[:space:]]+loved|(does|do)[[:space:]]+(anyone|people)[[:space:]]+care[[:space:]]+about[[:space:]]+me)$ ]]; then
+  _love=(
+    "yes."
+    "no."
+    "maybe."
+    "yes. obviously."
+    "ask again after a git push."
+    "the terminal loves you. it's a start."
+    "是的。 (yes.)"
+    "不。 (no.)"
+    "也许。 (maybe.)"
+    "有人爱你。 (someone loves you.)"
+    "海内存知己，天涯若比邻。 (a true friend makes the far ends of the earth feel next door. — Wang Bo)"
+    "有缘千里来相会。 (fate brings people together from a thousand miles away.)"
+    "知足者富。 (whoever knows they have enough is rich. — Laozi)"
+    "\"Love all, trust a few, do wrong to none.\" — Shakespeare"
+    "\"The best way to find out if you can trust somebody is to trust them.\" — Ernest Hemingway"
+    "\"We accept the love we think we deserve.\" — Stephen Chbosky"
+  )
+  echo -e "  ${CL}e:${C0} ${_love[RANDOM % ${#_love[@]}]}"
+  exit 0
+fi
 shopt -s nocasematch
 set -f
 
