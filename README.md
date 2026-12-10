@@ -60,6 +60,14 @@ Run `e` on its own for a menu, `e help` for more examples, or `e ultra` for sett
 
 When `gio` or `trash-put` is installed, deleting a single file or folder moves it to the trash. `e` refuses to delete `/`, your home folder or system directories.
 
+## How it works
+
+`e` is a bash script, not an AI. It matches what you type against a list of patterns ("install X", "find pdfs bigger than 5mb", "what's eating my ram") and fills in the matching shell command. The same words always give the same command. Nothing you type is sent anywhere.
+
+The only network use is the obvious kind: installing packages, `e am i online`, and `e what's my public ip` (asks ifconfig.me).
+
+One optional exception: `e make me a python script that ...` writes a starter file from a built-in template. If you have [Ollama](https://ollama.com) installed, it asks your local `codellama` model instead and tells you the code came from a model before running anything.
+
 ## Settings
 
 Run `e ultra` to open the settings. That's where you choose what `e` asks about, how much detail it shows, and a few other options.
