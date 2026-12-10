@@ -807,6 +807,9 @@ if [[ -z "$CMD" ]]; then
     CMD="mv -iv $(_q "$SRC") $(_q "$DST")"; INTENT="move"
   elif [[ "$INPUT" =~ ^(make|create|new)[[:space:]]+(a[[:space:]]+)?(new[[:space:]]+)?(folder|directory|dir)[[:space:]]+(called[[:space:]]+|named[[:space:]]+)?(.+)$ ]]; then
     CMD="mkdir -pv $(_q "$(_path "${BASH_REMATCH[6]}")")"; INTENT="mkdir"
+  elif [[ "$INPUT" =~ ^(make|create|new)[[:space:]]+(a[[:space:]]+)?(new[[:space:]]+)?(named|called)[[:space:]]+([^[:space:]]+)[[:space:]]+(folder|directory|dir)$ ]]; then
+    # "photos2 named folder make": Hindi, Urdu and Bengali put the name first
+    CMD="mkdir -pv $(_q "$(_path "${BASH_REMATCH[5]}")")"; INTENT="mkdir"
   fi
 fi
 
