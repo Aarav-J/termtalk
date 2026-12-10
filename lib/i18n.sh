@@ -227,5 +227,6 @@ _to_en() {
   fi
   local r="${out[*]}"
   r="${r//  / }"; r="${r# }"; r="${r% }"
+  r=" $r "; r="${r// in in / in }"; r="${r# }"; r="${r% }"
   echo "$r"
 }
