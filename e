@@ -50,17 +50,22 @@ helper_box() {
           "${wa[@]}" 2>&1 > "$_TTY") && echo "$sel" || echo "0"; return
   fi
 
+  local w=42 it hl
+  for it in "${items[@]}"; do (( ${#it} > w )) && w=${#it}; done
+  (( ${#title} > w + 4 )) && w=$(( ${#title} - 4 ))
+  (( ${#prompt} > w + 4 )) && w=$(( ${#prompt} - 4 ))
+  printf -v hl '%*s' $(( w + 8 )) ''; hl=${hl// /─}
   {
-    echo -e "\n  ${CL}╭${_H}╮${C0}"
-    printf "  ${CL}│${C0}  ${CB}%-46s${C0}  ${CL}│${C0}\n"  "$title"
-    echo -e "  ${CL}├${_H}┤${C0}"
-    printf "  ${CL}│${C0}  ${CD}%-46s${C0}  ${CL}│${C0}\n"  "$prompt"
-    echo -e "  ${CL}├${_H}┤${C0}"
+    echo -e "\n  ${CL}╭${hl}╮${C0}"
+    printf "  ${CL}│${C0}  ${CB}%-*s${C0}  ${CL}│${C0}\n" $(( w + 4 )) "$title"
+    echo -e "  ${CL}├${hl}┤${C0}"
+    printf "  ${CL}│${C0}  ${CD}%-*s${C0}  ${CL}│${C0}\n" $(( w + 4 )) "$prompt"
+    echo -e "  ${CL}├${hl}┤${C0}"
     for i in "${!items[@]}"; do
-      printf "  ${CL}│${C0}  ${CG}%-4s${C0}%-42s  ${CL}│${C0}\n"  "$((i+1)))" "${items[$i]}"
+      printf "  ${CL}│${C0}  ${CG}%-4s${C0}%-*s  ${CL}│${C0}\n"  "$((i+1)))" "$w" "${items[$i]}"
     done
-    printf "  ${CL}│${C0}  ${CD}%-4s%-42s${C0}  ${CL}│${C0}\n"  "q)" "cancel"
-    echo -e "  ${CL}╰${_H}╯${C0}"
+    printf "  ${CL}│${C0}  ${CD}%-4s%-*s${C0}  ${CL}│${C0}\n"  "q)" "$w" "cancel"
+    echo -e "  ${CL}╰${hl}╯${C0}"
     printf "\n  Choose [1-%d/q]: " "$n"
   } >&3
 
@@ -161,18 +166,18 @@ esac
 if [[ $# -eq 0 ]]; then
   $DRY_RUN && { show_help; exit 0; }
   _menu=(
-    "About this PC   (system, memory, disk, battery)"
-    "Find files      (by type, size, date, name)"
+    "About this PC   (system, memory, disk)"
+    "Find files      (type, size, date, name)"
     "Open an app     (search installed apps)"
     "Browse images   (photos, pictures, search)"
-    "Clean up        (temp files, caches, trash)"
+    "Clean up        (temp, caches, trash)"
     "Install or remove software"
     "Install updates"
     "Services        (start, stop, restart)"
   )
   command -v kal-theme &>/dev/null && _menu+=("Kal OS          (theme, desktop)")
   _menu+=("Settings        (e ultra)")
-  _menu+=("Help            (examples of what to type)")
+  _menu+=("Help            (examples to try)")
   _E_MAINSEL=$(helper_box "e ultra ${VERSION}" "What do you want to do?" "${_menu[@]}")
   (( _E_MAINSEL > 0 )) || exit 0
   case "${_menu[$((_E_MAINSEL-1))]}" in
