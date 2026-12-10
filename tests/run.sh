@@ -225,6 +225,50 @@ check '[[ ! -d "$HOME/fussy" ]]'       "confirm_files on asks before mkdir"
 says "reset"                           ultra reset
 check '[[ ! -e "$HOME/.config/e-ultra/config" ]]' "e ultra reset removes the config"
 
+# everyday phrasings
+if command -v find >/dev/null; then
+expect "sort -rh"                          "show big files"
+expect "Downloads"                         "show my biggest files in downloads"
+fi
+expect "du -sh"                            "what's taking up space"
+expect "free -h"                           "how much ram do i have"
+expect "date "                             "what time is it"
+expect "pwd"                               "where am i"
+expect "ls -lh"                            "what's in this folder"
+expect "ls -lh $HOME/Downloads"            "what's in downloads"
+expect "ls -lAh"                           "show hidden files"
+expect "uptime"                            "how long has my pc been on"
+expect "os-release"                        "what version of linux is this"
+expect "who"                               "who is logged in"
+expect "ps aux --sort=-%cpu"               "what's running"
+expect "ps aux --sort=-%cpu"               "what's using my cpu"
+expect "reboot"                            "restart my computer"
+expect "Trash"                             "empty trash"
+expect "apt-get clean"                     "clear cache"
+expect "touch todo.txt"                    "make a new file called todo.txt"
+expect "tail -n 20"                        "show me the last 20 lines of Documents/notes.txt"
+expect "head -n 3"                         "first 3 lines of Documents/notes.txt"
+expect_says "already exists"               "make a file called Documents/notes.txt"
+expect_says "no file called"               "last 5 lines of nope.txt"
+if command -v zip >/dev/null; then expect "zip -r" "zip my documents folder"
+else expect "tar -czvf" "zip my documents folder"; fi
+mkdir -p "$HOME/photos"
+expect "photos."                           "compress photos"
+check '[[ "$(picked compress photos)" != *Pictures* ]]' "a local folder wins over the ~/Pictures shortcut"
+rmdir "$HOME/photos"
+expect_not "git"                           "push my code"
+if command -v git >/dev/null; then
+  git init -q "$HOME/proj"
+  ( cd "$HOME/proj" && [[ "$(picked push my code)" == "git push" ]] ) && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL  push my code inside a repo"; }
+  ( cd "$HOME/proj" && [[ "$(picked commit my changes as wip)" == *"git commit -m wip"* ]] ) && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL  commit my changes inside a repo"; }
+  ( cd "$HOME/proj" && [[ "$(picked pull latest)" == "git pull" ]] ) && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL  pull latest inside a repo"; }
+  rm -rf "$HOME/proj"
+fi
+mkdir -p "$XDG_DATA_HOME/Trash/files" "$XDG_DATA_HOME/Trash/info"
+touch "$XDG_DATA_HOME/Trash/files/old.txt" "$XDG_DATA_HOME/Trash/files/.hidden"
+echo y | bash "$E" empty trash >/dev/null 2>&1
+check '[[ -z "$(ls -A "$XDG_DATA_HOME/Trash/files")" ]]' "empty trash removes everything, hidden files too"
+
 echo
 echo "$pass passed, $fail failed"
 (( fail == 0 ))

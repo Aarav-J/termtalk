@@ -51,6 +51,9 @@ e about this computer           e update everything
 e is git installed              e shut down in 30 minutes
 e extract backup.tar.gz         e open report.pdf
 e move notes.txt to documents   e remove vlc
+e show big files                e empty trash
+e zip my documents folder       e last 20 lines of log.txt
+e push my code                  e what's in downloads
 ```
 
 Run `e` on its own for a menu, `e help` for more examples, or `e ultra` for settings. Add `-n` to see the command without running it (`e -n restart bluetooth`). `e --history` lists what you ran before.
