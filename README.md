@@ -131,6 +131,10 @@ tests/run.sh
 
 The tests use `e -n`, so they never run anything.
 
+## Support
+
+If `e` saves you some time and you want to say thanks, you can tip on Cash App: [$Onthemoon487](https://cash.app/$Onthemoon487). Bug reports and ideas help just as much.
+
 ## License
 
 MIT. Written by kalshux.
