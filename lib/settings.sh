@@ -96,7 +96,7 @@ settings_menu() {
   while true; do
     labels=()
     for k in "${E_SETTING_KEYS[@]}"; do
-      labels+=("$(printf '%-30s%13s' "${E_SET_LABEL[$k]}" "[$(settings_value "$k")]")")
+      labels+=("$(printf '%-30s%12s' "${E_SET_LABEL[$k]}" "[$(settings_value "$k")]")")
     done
     labels+=("Reset to defaults" "Done")
     sel=$(helper_box "e ultra settings" "Pick a setting to change it" "${labels[@]}")

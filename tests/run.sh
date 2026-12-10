@@ -179,6 +179,11 @@ expect_says "not sure what you mean"   "purple elephant"
 expect_not "reboot"                    "machine learning stuff"
 
 # settings: e ultra
+if command -v setsid >/dev/null; then
+  got=$(printf '1\n' | setsid bash "$E" 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
+  check '[[ "$got" == *"Shows a summary of this computer."* ]]' "menu works without a controlling terminal"
+fi
+
 says "Simplify level"                  ultra show
 says "simplify takes 0, 1 or 2"        ultra set simplify 9
 says "unknown setting"                 ultra set colour pink

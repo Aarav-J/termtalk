@@ -8,8 +8,8 @@ VERSION="1.1"
 HISTORY_FILE="${XDG_DATA_HOME:-$HOME/.local/share}/e-ultra/history"
 E_HOOK="${E_HOOK:-}"
 SELF="$0"
-_TTY=""; [[ -c /dev/tty ]] && _TTY="/dev/tty" || true
-_TTYOUT="${_TTY:-/dev/stderr}"
+_TTY=""; { : >/dev/tty; } 2>/dev/null && _TTY="/dev/tty" || true
+if [[ -n "$_TTY" ]]; then exec 3>"$_TTY"; else exec 3>&2; fi
 
 C0='\033[0m'; CG='\033[32m'; CY='\033[33m'; CR='\033[31m'
 CL='\033[38;5;117m'; CD='\033[2m'; CB='\033[1m'
@@ -62,7 +62,7 @@ helper_box() {
     printf "  ${CL}│${C0}  ${CD}%-4s%-42s${C0}  ${CL}│${C0}\n"  "q)" "cancel"
     echo -e "  ${CL}╰${_H}╯${C0}"
     printf "\n  Choose [1-%d/q]: " "$n"
-  } > "$_TTYOUT"
+  } >&3
 
   local sel; _tty_read sel "0"
   if [[ "$sel" == "q" || -z "$sel" || "$sel" == "0" ]]; then
@@ -98,7 +98,7 @@ ask_input() {
     printf "  ${CL}│${C0}  ${CD}%-46s${C0}  ${CL}│${C0}\n"  "$prompt"
     echo -e "  ${CL}╰${_H}╯${C0}"
     printf "  ${CG}▶${C0} "
-  } > "$_TTYOUT"
+  } >&3
   local v; _tty_read v ""
   [[ "$v" == "q" ]] && v=""
   echo "$v"
